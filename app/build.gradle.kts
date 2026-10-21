@@ -31,6 +31,22 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    // 이미지와 소리를 종류별 폴더에 나눠 두기 위한 설정.
+    // 안드로이드는 res 안에 하위 폴더를 허용하지 않아서, 폴더마다 res 폴더 하나로 등록한다.
+    // (각 폴더 안의 drawable-nodpi / raw 구조는 그대로여야 한다.)
+    sourceSets {
+        getByName("main") {
+            res.directories.addAll(
+                listOf(
+                    "src/main/images/background",  // 배경 (background_)
+                    "src/main/images/interface",   // 버튼, 팝업 등 (interface_)
+                    "src/main/images/character",   // 아군 캐릭터 (character_)
+                    "src/main/images/enemy",       // 적 (enemy_)
+                    "src/main/sounds/background_music"  // 배경음악 (background_music_)
+                )
+            )
+        }
+    }
     buildFeatures {
         compose = true
     }
