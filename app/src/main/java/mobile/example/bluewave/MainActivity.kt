@@ -1,47 +1,149 @@
 package mobile.example.bluewave
 
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import mobile.example.bluewave.ui.theme.BlueWaveTheme
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import mobile.example.bluewave.game.core.Assets
+import mobile.example.bluewave.game.core.GameView
+import mobile.example.bluewave.game.data.StageInfo
+import mobile.example.bluewave.game.scene.BattleScene
+import mobile.example.bluewave.game.scene.LobbyScene
+import mobile.example.bluewave.game.scene.StageSelectScene
+import mobile.example.bluewave.game.scene.TitleScene
+import mobile.example.bluewave.game.scene.UpgradeScene
 
+// [시작점] AndroidManifest.xml의 MAIN/LAUNCHER 설정 때문에 앱 아이콘을 누르면 이 Activity가 가장 먼저 실행된다.
+// 역할: GameView를 만들어 화면에 붙이고, 어떤 Scene(시작 화면/전투 화면)을 보여줄지 정한다.
+// 흐름: onCreate -> GameView 생성 -> showTitle() -> showLobby() -> showStageSelect() -> showBattle()
+//       onResume / onPause에서 GameView의 게임 루프를 켜고 끈다.
 class MainActivity : ComponentActivity() {
+
+    private lateinit var gameView: GameView // 게임 화면
+
+    // 시작 화면 배경음악. 시작 화면에서만 재생하고, 로비로 넘어가면 서서히 줄여서 끈다.
+    private var backgroundMusic: MediaPlayer? = null
+    private val handler = Handler(Looper.getMainLooper())
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent {
-            BlueWaveTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Greeting(
-                        name = "Android",
-                        modifier = Modifier.padding(innerPadding)
-                    )
-                }
-            }
+        Assets.init(this)
+
+        gameView = GameView(this)
+        setContentView(gameView)
+        showTitle()
+
+        enterFullScreen()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    // 화면 이동은 changeScene으로 한다. (전환 효과 포함)
+    private fun showTitle() {
+        startBackgroundMusic()
+        gameView.changeScene { TitleScene(onStart = { showLobby() }) }
+    }
+
+    private fun showLobby() {
+        stopBackgroundMusic()
+        gameView.changeScene {
+            LobbyScene(onExplore = { showStageSelect() }, onUpgrade = { showUpgrade() })
         }
     }
-}
 
-@Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-    Text(
-        text = "Hello $name!",
-        modifier = modifier
-    )
-}
+    private fun showUpgrade() {
+        gameView.changeScene { UpgradeScene(onBack = { showLobby() }) }
+    }
 
-@Preview(showBackground = true)
-@Composable
-fun GreetingPreview() {
-    BlueWaveTheme {
-        Greeting("Android")
+    private fun showStageSelect(page: Int = 0) {
+        gameView.changeScene {
+            StageSelectScene(onBack = { showLobby() }, onStartBattle = { info -> showBattle(info) }, startPage = page)
+        }
+    }
+
+    // 스테이지 팝업의 "전투 시작"에서 온다. 전투 화면에서 back을 누르면 스테이지 선택으로 돌아간다.
+    private fun showBattle(info: StageInfo) {
+        gameView.changeScene { BattleScene(info, onBack = { showStageSelect(info.id.substringBefore('-').toInt() - 1) }) }
+    }
+
+    private fun startBackgroundMusic() {
+        if (backgroundMusic != null) return
+        backgroundMusic = MediaPlayer.create(this, R.raw.background_music_title)?.apply {
+            // 게임 소리로 분류해서 시스템이 알맞은 방식으로 재생하게 한다.
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            isLooping = true
+            setVolume(MUSIC_VOLUME, MUSIC_VOLUME)   // 소리가 너무 크지 않게 낮춰서 재생
+            start()
+        }
+    }
+
+    // 볼륨을 0.5초 동안 줄인 뒤 해제한다.
+    private fun stopBackgroundMusic() {
+        val player = backgroundMusic ?: return
+        backgroundMusic = null
+        val steps = 10
+        for (i in 1..steps) {
+            handler.postDelayed({
+                if (i < steps) {
+                    val v = MUSIC_VOLUME * (1f - i / steps.toFloat())
+                    runCatching { player.setVolume(v, v) }
+                } else {
+                    runCatching { player.stop() }
+                    player.release()
+                }
+            }, i * 50L)
+        }
+    }
+
+    private fun enterFullScreen() {
+        // 게임화면이 상단바 등을 숨기고 전체화면을 사용
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())  // 시스템 bar 숨기기
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) enterFullScreen()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        gameView.resume()
+        backgroundMusic?.start()
+    }
+
+    override fun onPause() {
+        backgroundMusic?.pause()   // 앱이 백그라운드로 가면 음악도 멈춘다.
+        gameView.pause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        backgroundMusic?.release()
+        backgroundMusic = null
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val MUSIC_VOLUME = 0.4f
     }
 }
