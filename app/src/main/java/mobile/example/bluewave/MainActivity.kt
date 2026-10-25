@@ -20,15 +20,14 @@ import mobile.example.bluewave.game.scene.StageSelectScene
 import mobile.example.bluewave.game.scene.TitleScene
 import mobile.example.bluewave.game.scene.UpgradeScene
 
-// [시작점] AndroidManifest.xml의 MAIN/LAUNCHER 설정 때문에 앱 아이콘을 누르면 이 Activity가 가장 먼저 실행된다.
-// 역할: GameView를 만들어 화면에 붙이고, 어떤 Scene(시작 화면/전투 화면)을 보여줄지 정한다.
-// 흐름: onCreate -> GameView 생성 -> showTitle() -> showLobby() -> showStageSelect() -> showBattle()
-//       onResume / onPause에서 GameView의 게임 루프를 켜고 끈다.
+// 앱의 시작점. GameView를 화면에 붙이고 어떤 Scene을 보여줄지 정한다.
+// 화면 흐름: Title -> Lobby -> (StageSelect -> Battle | Upgrade)
+// onResume / onPause에서 게임 루프와 배경음악을 켜고 끈다.
 class MainActivity : ComponentActivity() {
 
-    private lateinit var gameView: GameView // 게임 화면
+    private lateinit var gameView: GameView
 
-    // 시작 화면 배경음악. 시작 화면에서만 재생하고, 로비로 넘어가면 서서히 줄여서 끈다.
+    // 시작 화면 배경음악. 로비로 넘어가면 서서히 줄여서 끈다.
     private var backgroundMusic: MediaPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
 
@@ -67,7 +66,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // 스테이지 팝업의 "전투 시작"에서 온다. 전투 화면에서 back을 누르면 스테이지 선택으로 돌아간다.
+    // 전투 화면에서 나가면 해당 월드의 스테이지 선택으로 돌아간다.
     private fun showBattle(info: StageInfo) {
         gameView.changeScene { BattleScene(info, onBack = { showStageSelect(info.id.substringBefore('-').toInt() - 1) }) }
     }
@@ -75,7 +74,7 @@ class MainActivity : ComponentActivity() {
     private fun startBackgroundMusic() {
         if (backgroundMusic != null) return
         backgroundMusic = MediaPlayer.create(this, R.raw.background_music_title)?.apply {
-            // 게임 소리로 분류해서 시스템이 알맞은 방식으로 재생하게 한다.
+            // 게임 소리로 분류
             setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_GAME)
@@ -83,7 +82,7 @@ class MainActivity : ComponentActivity() {
                     .build()
             )
             isLooping = true
-            setVolume(MUSIC_VOLUME, MUSIC_VOLUME)   // 소리가 너무 크지 않게 낮춰서 재생
+            setVolume(MUSIC_VOLUME, MUSIC_VOLUME)
             start()
         }
     }
@@ -107,14 +106,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enterFullScreen() {
-        // 게임화면이 상단바 등을 숨기고 전체화면을 사용
+        // 상태바/내비게이션 바를 숨기고 전체 화면 사용 (카메라 구멍 영역까지 포함)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes.layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())  // 시스템 bar 숨기기
+            hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }
@@ -131,7 +130,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        backgroundMusic?.pause()   // 앱이 백그라운드로 가면 음악도 멈춘다.
+        backgroundMusic?.pause()
         gameView.pause()
         super.onPause()
     }
