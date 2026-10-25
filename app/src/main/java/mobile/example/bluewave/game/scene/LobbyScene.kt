@@ -20,11 +20,12 @@ import mobile.example.bluewave.game.core.WORLD_WIDTH
 import mobile.example.bluewave.game.component.PressArea
 
 // 로비. 오른쪽에 메뉴 4개, 왼쪽에 물고기/해파리/기포/비치볼 연출이 있다.
-// "탐사개시" -> onExplore, "수호자 강화" -> onUpgrade. (편성/뽑기는 "준비 중" 안내만)
+// "탐사개시" -> onExplore, "수호자 강화" -> onUpgrade, "수호자 뽑기" -> onGacha. (편성은 "준비 중" 안내만)
 // 메뉴 버튼은 배경 그림에 포함되어 있어서, 위치(비율)만 정해 터치를 처리한다.
 class LobbyScene(
     private val onExplore: () -> Unit,
-    private val onUpgrade: () -> Unit
+    private val onUpgrade: () -> Unit,
+    private val onGacha: () -> Unit
 ) : Scene {
 
     private val bg = Assets.bitmap(R.drawable.background_lobby)
@@ -46,7 +47,7 @@ class LobbyScene(
         MenuButton(0.045f, 0.285f) { onExplore() },                    // 탐사개시
         MenuButton(0.295f, 0.505f) { onUpgrade() },                    // 수호자 강화
         MenuButton(0.520f, 0.735f) { toastTime = TOAST_SECONDS },      // 수호자 편성
-        MenuButton(0.755f, 0.965f) { toastTime = TOAST_SECONDS }       // 수호자 뽑기
+        MenuButton(0.755f, 0.965f) { onGacha() }                       // 수호자 뽑기
     )
 
     private val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; alpha = 90 }
