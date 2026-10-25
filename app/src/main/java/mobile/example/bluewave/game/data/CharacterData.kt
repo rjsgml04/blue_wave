@@ -19,7 +19,13 @@ class UnitStats(
     val knockbackHpRatio: Float = 0f, // 최대 체력의 이 비율이 깎일 때마다 뒤로 밀려남 (0 = 안 밀림, 요새는 0)
     val attackHits: Int = 1,          // 한 번 공격에 연달아 내는 타수
     val lastHitPush: Float = 0f       // 마지막 타가 상대를 밀치는 거리 (0 = 안 밀침)
-)
+) {
+    // 체력과 공격에 배율을 곱한 능력치 (스테이지 난이도, 수호자 레벨에 쓴다)
+    fun scaled(scale: Float) = UnitStats(
+        maxHp = (maxHp * scale + 0.5f).toInt(), attack = (attack * scale + 0.5f).toInt(), range = range, speed = speed,
+        attackInterval = attackInterval, knockbackHpRatio = knockbackHpRatio, attackHits = attackHits, lastHitPush = lastHitPush
+    )
+}
 
 // 수호자(아군 캐릭터) 한 명의 정보.
 // unlocked가 false면 강화 화면 목록에 나오지 않는다. (뽑기가 생기면 Characters.unlock(id)로 연다.)
@@ -30,6 +36,8 @@ class CharacterData(
     @param:DrawableRes val portrait: Int,        // 목록 카드의 얼굴 초상화
     val frames: Map<Pose, List<Int>>,            // 포즈별 그림
     val stats: UnitStats,
+    val summonCost: Int,                         // 소환에 드는 조개
+    val summonCooldown: Float,                   // 소환 쿨타임(초)
     val anchorX: Map<Int, Float> = emptyMap(),   // 그림별 발 위치(가로, 그림 픽셀). 없으면 그림 가운데
     unlocked: Boolean
 ) {
@@ -45,7 +53,8 @@ class EnemyData(
     val id: String,
     val name: String,
     val frames: Map<Pose, List<Int>>,
-    val stats: UnitStats
+    val stats: UnitStats,
+    val shellReward: Int   // 쓰러뜨렸을 때 얻는 조개
 )
 
 object Characters {
@@ -63,7 +72,10 @@ object Characters {
                 Pose.ATTACK to listOf(R.drawable.character_spear_knight_frame_7),    // 창 찌르기
                 Pose.RECOVER to listOf(R.drawable.character_spear_knight_frame_8)    // 공격 후 자세
             ),
-            stats = UnitStats(maxHp = 120, attack = 25, range = 170f, speed = 90f, attackInterval = 1.2f, knockbackHpRatio = 0.34f, attackHits = 2, lastHitPush = 140f),
+            // 이동/공격 속도와 사거리는 모션 데모(spear_knight_demo.html)에 맞춘 값: 달리기 150, 공격 사이클 3.69초(2.95 / 0.8), 마지막 타 밀치기 148
+            stats = UnitStats(maxHp = 120, attack = 25, range = 222f, speed = 150f, attackInterval = 3.69f, knockbackHpRatio = 0.34f, attackHits = 2, lastHitPush = 148f),
+            summonCost = 750,
+            summonCooldown = 15f,
             // 그림별 발 위치 (데모의 기준 x를 이 그림 크기로 환산)
             anchorX = mapOf(
                 R.drawable.character_spear_knight_frame_2 to 241.9f,
@@ -97,7 +109,8 @@ object Enemies {
             Pose.ATTACK to listOf(R.drawable.enemy_net_frame_7),     // 돌진
             Pose.RECOVER to listOf(R.drawable.enemy_net_frame_8)
         ),
-        stats = UnitStats(maxHp = 60, attack = 8, range = 120f, speed = 60f, attackInterval = 1.5f, knockbackHpRatio = 0.5f)
+        stats = UnitStats(maxHp = 60, attack = 8, range = 120f, speed = 60f, attackInterval = 1.5f, knockbackHpRatio = 0.5f),
+        shellReward = 300
     )
 
     val all = listOf(netBall)
