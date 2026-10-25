@@ -1,15 +1,14 @@
 package mobile.example.bluewave.game.effect
 
-import android.graphics.Canvas
+import mobile.example.bluewave.game.core.Gfx
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
+import mobile.example.bluewave.game.core.GPath
 import android.graphics.RectF
 import kotlin.math.sin
 import kotlin.random.Random
 
-// 정해진 영역(패널 안쪽) 안에서 헤엄치는 물고기와 올라가는 기포. 영역 밖으로는 그려지지 않는다.
-// areas마다 물고기/기포 수를 따로 정한다. (fishCounts[i], bubbleCounts[i]가 areas[i]의 수)
+// 지정한 영역(areas) 안에서만 그려지는 물고기와 기포. fishCounts[i], bubbleCounts[i]가 areas[i]의 개수다.
 class SeaLife(
     private val areas: List<RectF>,
     fishCounts: IntArray,
@@ -41,7 +40,7 @@ class SeaLife(
         strokeWidth = 1.5f
     }
     private val bodyRect = RectF()
-    private val tailPath = Path()
+    private val tailPath = GPath()
 
     init {
         for ((i, a) in areas.withIndex()) {
@@ -90,43 +89,43 @@ class SeaLife(
         }
     }
 
-    fun draw(canvas: Canvas) {
+    fun draw(g: Gfx) {
         for ((i, a) in areas.withIndex()) {
-            canvas.save()
-            canvas.clipRect(a)
-            for (b in bubbles) if (b.area == i) drawBubble(canvas, b)
-            for (f in fishes) if (f.area == i) drawFish(canvas, f)
-            canvas.restore()
+            g.save()
+            g.clipRect(a)
+            for (b in bubbles) if (b.area == i) drawBubble(g, b)
+            for (f in fishes) if (f.area == i) drawFish(g, f)
+            g.restore()
         }
     }
 
-    private fun drawBubble(canvas: Canvas, b: Bubble) {
+    private fun drawBubble(g: Gfx, b: Bubble) {
         val x = b.x + sin(time * 1.3f + b.phase) * 8f
-        canvas.drawCircle(x, b.y, b.r, bubbleFill)
-        canvas.drawCircle(x, b.y, b.r, bubbleLine)
+        g.circle(x, b.y, b.r, bubbleFill)
+        g.circle(x, b.y, b.r, bubbleLine)
     }
 
-    private fun drawFish(canvas: Canvas, f: Fish) {
+    private fun drawFish(g: Gfx, f: Fish) {
         val y = f.baseY + sin(time * 1.5f + f.phase) * 10f
         val s = f.size
         val wag = sin(time * 8f + f.phase) * s * 0.25f  // 꼬리 흔들림
-        canvas.save()
-        canvas.translate(f.x, y)
-        canvas.scale(f.dir, 1f)  // 가는 방향으로 좌우 반전
+        g.save()
+        g.translate(f.x, y)
+        g.scale(f.dir, 1f)  // 가는 방향으로 좌우 반전
 
         fishPaint.color = f.color
-        fishPaint.alpha = 215  // 패널 뒤를 헤엄치는 느낌으로 살짝 투명하게
+        fishPaint.alpha = 215  // 살짝 투명하게
         tailPath.reset()
         tailPath.moveTo(-s * 0.7f, 0f)
         tailPath.lineTo(-s * 1.5f, -s * 0.55f + wag)
         tailPath.lineTo(-s * 1.5f, s * 0.55f + wag)
         tailPath.close()
-        canvas.drawPath(tailPath, fishPaint)
+        g.path(tailPath, fishPaint)
 
         bodyRect.set(-s, -s * 0.55f, s, s * 0.55f)
-        canvas.drawOval(bodyRect, fishPaint)
-        canvas.drawCircle(s * 0.5f, -s * 0.12f, s * 0.2f, eyeWhite)
-        canvas.drawCircle(s * 0.56f, -s * 0.12f, s * 0.1f, eyeBlack)
-        canvas.restore()
+        g.oval(bodyRect, fishPaint)
+        g.circle(s * 0.5f, -s * 0.12f, s * 0.2f, eyeWhite)
+        g.circle(s * 0.56f, -s * 0.12f, s * 0.1f, eyeBlack)
+        g.restore()
     }
 }

@@ -1,6 +1,6 @@
 package mobile.example.bluewave.game.scene
 
-import android.graphics.Canvas
+import mobile.example.bluewave.game.core.Gfx
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
@@ -17,21 +17,18 @@ import mobile.example.bluewave.game.component.ImageButton
 import mobile.example.bluewave.game.component.PressArea
 import mobile.example.bluewave.game.component.StagePopup
 
-// 스테이지 선택 화면. 배경 3장(얕은 바다 / 조금 깊은 바다 / 심해)을 옆으로 넘겨 본다.
-// 역할: prev/next로 페이지 이동, back으로 로비 복귀, 스테이지 블록을 누르면 정보 팝업(StagePopup) 표시.
-// 흐름: LobbyScene의 "탐사개시" -> 이 Scene -> back -> LobbyScene
-//       블록 1-1 터치 -> 팝업 표시 -> "전투 시작" -> onStartBattle(스테이지 정보) -> 전투 화면
-//       (지금은 1-1 블록만 눌린다. 나머지 블록은 스테이지를 만들면서 추가한다.)
+// 스테이지 선택 화면. 배경 3장(얕은 바다 / 조금 깊은 바다 / 심해)을 prev/next로 넘겨 본다.
+// 스테이지 블록을 누르면 StagePopup이 뜨고, "전투 시작"에서 onStartBattle(info)를 부른다. (현재 1-1만 선택 가능)
 class StageSelectScene(
     private val onBack: () -> Unit,
     private val onStartBattle: (StageInfo) -> Unit,
-    startPage: Int = 0   // 처음 보여 줄 페이지 (전투에서 나올 때 그 스테이지의 페이지로 돌아오기 위함)
+    startPage: Int = 0   // 처음 보여 줄 페이지 (전투에서 나올 때 해당 페이지로 복귀)
 ) : Scene {
 
     private val pages = listOf(R.drawable.background_stage_1, R.drawable.background_stage_2, R.drawable.background_stage_3)
         .map { Assets.bitmap(it) }
 
-    // page는 목표 페이지, pos는 지금 보이는 위치. pos가 page를 따라가며 미끄러진다.
+    // page: 목표 페이지, pos: 지금 보이는 위치 (page를 따라 미끄러진다)
     private var page = startPage
     private var pos = startPage.toFloat()
 
@@ -50,15 +47,14 @@ class StageSelectScene(
         movePage(1)
     }
 
-    // 1-1 블록 터치 영역. 그림에서 블록이 타원 모양이라 타원 안쪽을 눌렀는지로 판정한다.
-    // 중심과 반지름은 stage_1 그림에서 잰 값을 월드 좌표(1600x800)로 바꾼 것이다.
+    // 1-1 블록 터치 영역 (타원 안쪽)
     private val block11 = PressArea { x, y ->
         val dx = (x - BLOCK11_X) / BLOCK11_RX
         val dy = (y - BLOCK11_Y) / BLOCK11_RY
         dx * dx + dy * dy <= 1f
     }
 
-    // 열려 있는 팝업. null이면 팝업이 없는 상태.
+    // 열려 있는 팝업 (없으면 null)
     private var popup: StagePopup? = null
 
     init {
@@ -90,31 +86,31 @@ class StageSelectScene(
         popup?.update(dt)
     }
 
-    override fun draw(canvas: Canvas) {
+    override fun draw(g: Gfx) {
         for (i in pages.indices) {
             val offset = (i - pos) * WORLD_WIDTH
             if (abs(offset) >= WORLD_WIDTH) continue  // 화면 밖 페이지는 건너뜀
-            // 이미지(16:9)를 월드(2:1)에 맞춰 가로로 살짝 늘려 그림
+            // 16:9 이미지를 2:1 월드에 맞춰 가로로 살짝 늘려 그린다.
             dst.set(offset, 0f, offset + WORLD_WIDTH, WORLD_HEIGHT)
-            canvas.drawBitmap(pages[i], null, dst, bgPaint)
+            g.bitmap(pages[i], null, dst, bgPaint)
         }
-        back.draw(canvas)
-        prev.draw(canvas)
-        next.draw(canvas)
+        back.draw(g)
+        prev.draw(g)
+        next.draw(g)
 
-        // 1-1 블록을 누르고 있는 동안 하얗게 빛나게 한다. (첫 페이지에서만)
+        // 1-1 블록을 누르는 동안 하얗게 빛낸다. (첫 페이지)
         if (block11.pressed && pos == 0f) {
-            canvas.drawOval(
+            g.oval(
                 BLOCK11_X - BLOCK11_RX, BLOCK11_Y - BLOCK11_RY,
                 BLOCK11_X + BLOCK11_RX, BLOCK11_Y + BLOCK11_RY, glowPaint
             )
         }
 
-        popup?.draw(canvas)  // 팝업은 맨 위에 그린다
+        popup?.draw(g)  // 맨 위에
     }
 
     override fun onTouch(action: Int, x: Float, y: Float) {
-        // 팝업이 열려 있으면 팝업만 터치를 받고, 뒤쪽 버튼은 눌리지 않는다.
+        // 팝업이 열려 있으면 팝업만 터치를 받는다.
         popup?.let {
             it.onTouch(action, x, y)
             return
@@ -123,14 +119,14 @@ class StageSelectScene(
         prev.onTouch(action, x, y)
         next.onTouch(action, x, y)
 
-        // 페이지가 멈춰 있는 첫 페이지에서만 1-1 블록을 누를 수 있다.
+        // 페이지가 멈춘 첫 페이지에서만 1-1 블록을 누를 수 있다.
         if (page == 0 && pos == 0f && block11.onTouch(action, x, y)) {
             openPopup(Stages.stage1_1)
         }
     }
 
     private companion object {
-        const val MARGIN = 36f      // 화면 가장자리와의 간격
+        const val MARGIN = 36f      // 화면 가장자리 간격
         const val BACK_SIZE = 104f
         const val NAV_SIZE = 120f
 

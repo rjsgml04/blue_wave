@@ -1,8 +1,8 @@
 package mobile.example.bluewave.game.effect
 
-import android.graphics.Canvas
+import mobile.example.bluewave.game.core.Gfx
 import android.graphics.Paint
-import android.graphics.Path
+import mobile.example.bluewave.game.core.GPath
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
@@ -12,17 +12,14 @@ import kotlin.math.sin
 import kotlin.random.Random
 import mobile.example.bluewave.game.data.Grade
 
-// 등급별 파티클. 선택한 등급에 따라 모양과 색, 양이 달라진다.
-//   기본: 작고 옅은 알갱이가 천천히 올라감
-//   희귀: 푸른 물방울이 올라가고, 바닥에서 물결이 퍼짐
-//   영웅: 보라색 별빛이 제자리에서 반짝임
-//   전설: 금빛 불꽃이 빠르게 올라가고, 별빛과 빛줄기가 더해짐
-// areas 안에서만 생기고 그려진다. burst는 영역 밖(탭 등)에서도 터진다.
+// 선택한 등급에 따라 모양/색/양이 달라지는 파티클. areas 안에서만 생기고 그려진다. (burst는 제한 없음)
+//   기본: 옅은 알갱이가 천천히 올라감     희귀: 푸른 물방울 + 퍼지는 물결
+//   영웅: 보라색 별빛이 반짝임            전설: 금빛 불꽃이 빠르게 올라감 + 별빛 + 빛줄기
 class GradeParticles(private val areas: List<RectF>) {
 
     private enum class Kind { DOT, STAR, RING }
 
-    // area가 -1이면 영역 제한 없이 그린다. (burst)
+    // area가 -1이면 영역 제한 없이 그린다. (burst용)
     private class P(var x: Float, var y: Float, val vx: Float, val vy: Float, val life: Float,
                     val size: Float, val kind: Kind, val color: Int, val area: Int) {
         var age = 0f
@@ -31,7 +28,7 @@ class GradeParticles(private val areas: List<RectF>) {
     private val list = ArrayList<P>()
     private val rnd = Random(5)
     private var grade = Grade.BASIC
-    private var spawnAcc = 0f   // 아직 만들지 못한 파티클 수(소수). 1이 넘을 때마다 하나 생성
+    private var spawnAcc = 0f   // 생성 누적량. 1이 넘을 때마다 하나 만든다.
     private var time = 0f
 
     private val addMode = PorterDuffXfermode(PorterDuff.Mode.ADD)
@@ -41,8 +38,8 @@ class GradeParticles(private val areas: List<RectF>) {
         style = Paint.Style.STROKE
         strokeWidth = 3f
     }
-    private val starPath = Path()
-    private val rayPath = Path()
+    private val starPath = GPath()
+    private val rayPath = GPath()
 
     fun setGrade(g: Grade) {
         grade = g
@@ -76,7 +73,7 @@ class GradeParticles(private val areas: List<RectF>) {
         }
     }
 
-    // 영역은 넓이에 비례해 골라서 생성
+    // 영역을 넓이에 비례해 골라 하나 생성
     private fun spawn() {
         var pick = rnd.nextFloat() * areas.sumOf { (it.width() * it.height()).toDouble() }.toFloat()
         var idx = 0
@@ -101,7 +98,7 @@ class GradeParticles(private val areas: List<RectF>) {
                         Kind.DOT, color, idx)
                 )
             } else {
-                list.add(  // 아래쪽에서 퍼지는 물결
+                list.add(  // 퍼지는 물결
                     P(x, a.top + a.height() * (0.6f + 0.35f * rnd.nextFloat()), 0f, 0f, 1.6f,
                         28f + rnd.nextFloat() * 18f, Kind.RING, color, idx)
                 )
@@ -141,32 +138,32 @@ class GradeParticles(private val areas: List<RectF>) {
         }
     }
 
-    fun draw(canvas: Canvas) {
+    fun draw(g: Gfx) {
         for ((i, a) in areas.withIndex()) {
-            canvas.save()
-            canvas.clipRect(a)
-            if (grade == Grade.LEGEND) drawRays(canvas, a)
-            for (p in list) if (p.area == i) drawParticle(canvas, p)
-            canvas.restore()
+            g.save()
+            g.clipRect(a)
+            if (grade == Grade.LEGEND) drawRays(g, a)
+            for (p in list) if (p.area == i) drawParticle(g, p)
+            g.restore()
         }
-        for (p in list) if (p.area == -1) drawParticle(canvas, p)
+        for (p in list) if (p.area == -1) drawParticle(g, p)
     }
 
-    private fun drawParticle(canvas: Canvas, p: P) {
+    private fun drawParticle(g: Gfx, p: P) {
         val t = p.age / p.life
         val env = sin(t * PI.toFloat())   // 나타났다 사라지는 정도 (0 -> 1 -> 0)
         when (p.kind) {
             Kind.DOT -> {
                 paint.color = p.color
                 paint.alpha = (200 * env).toInt()
-                canvas.drawCircle(p.x, p.y, p.size * (0.7f + 0.3f * env), paint)
+                g.circle(p.x, p.y, p.size * (0.7f + 0.3f * env), paint)
             }
             Kind.STAR -> {
                 val r = p.size * (0.4f + 0.6f * env)
                 paint.color = p.color
                 paint.alpha = (230 * env).toInt()
                 starPath.reset()
-                for (k in 0 until 8) {   // 바깥 꼭짓점과 안쪽 꼭짓점이 번갈아 있는 네 갈래 별
+                for (k in 0 until 8) {   // 바깥/안쪽 꼭짓점을 번갈아 찍은 네 갈래 별
                     val ang = k * (PI.toFloat() / 4f)
                     val rr = if (k % 2 == 0) r else r * 0.28f
                     val px = p.x + cos(ang) * rr
@@ -174,20 +171,20 @@ class GradeParticles(private val areas: List<RectF>) {
                     if (k == 0) starPath.moveTo(px, py) else starPath.lineTo(px, py)
                 }
                 starPath.close()
-                canvas.drawPath(starPath, paint)
+                g.path(starPath, paint)
                 paint.alpha = (70 * env).toInt()
-                canvas.drawCircle(p.x, p.y, r * 0.9f, paint)   // 은은한 번짐
+                g.circle(p.x, p.y, r * 0.9f, paint)   // 은은한 빛 번짐
             }
             Kind.RING -> {
                 ringPaint.color = p.color
                 ringPaint.alpha = (170 * (1f - t)).toInt()
-                canvas.drawCircle(p.x, p.y, p.size * t, ringPaint)
+                g.circle(p.x, p.y, p.size * t, ringPaint)
             }
         }
     }
 
-    // 전설: 위에서 내려오는 금빛 빛줄기 세 개
-    private fun drawRays(canvas: Canvas, a: RectF) {
+    // 전설: 위에서 내려오는 금빛 빛줄기 3개
+    private fun drawRays(g: Gfx, a: RectF) {
         for (i in 0 until 3) {
             val cx = a.left + a.width() * (0.2f + 0.3f * i) + sin(time * 0.4f + i * 2f) * 25f
             val alpha = 0.05f + 0.04f * (0.5f + 0.5f * sin(time * 0.8f + i * 1.7f))
@@ -199,7 +196,7 @@ class GradeParticles(private val areas: List<RectF>) {
             rayPath.lineTo(cx + 70f, a.bottom)
             rayPath.lineTo(cx - 70f, a.bottom)
             rayPath.close()
-            canvas.drawPath(rayPath, paint)
+            g.path(rayPath, paint)
         }
     }
 
