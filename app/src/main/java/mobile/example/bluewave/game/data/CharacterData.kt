@@ -3,32 +3,49 @@ package mobile.example.bluewave.game.data
 import androidx.annotation.DrawableRes
 import mobile.example.bluewave.R
 
-// 캐릭터의 동작(포즈). 전투 화면에서 상태에 맞는 프레임 목록을 골라 쓴다.
+// 전투 동작(포즈). 포즈마다 그림(프레임) 목록이 있다.
 enum class Pose { IDLE, MOVE, WINDUP, ATTACK, RECOVER }
 
-// 수호자(내 캐릭터) 한 명의 정보.
-// unlocked: 사용함(true) / 사용안함(false). 사용안함이면 강화 화면 목록에 나오지 않는다.
-//           지금은 창기사를 사용함으로 고정해 두었고, 뽑기가 생기면 뽑았을 때 Characters.unlock(id)로 바꾼다.
+// 전투 진영. 반대 진영끼리만 공격한다.
+enum class Team { UNIT, ENEMY }
+
+// 전투 능력치 (현재 임시 값). 거리 단위는 맵 길이.
+class UnitStats(
+    val maxHp: Int,
+    val attack: Int,                  // 한 타의 피해
+    val range: Float,                 // 대상이 이 거리 안이면 멈춰서 공격
+    val speed: Float,                 // 이동 속도 (맵 길이/초)
+    val attackInterval: Float,        // 공격 시작 후 다음 공격까지의 시간(초)
+    val knockbackHpRatio: Float = 0f, // 최대 체력의 이 비율이 깎일 때마다 뒤로 밀려남 (0 = 안 밀림, 요새는 0)
+    val attackHits: Int = 1,          // 한 번 공격에 연달아 내는 타수
+    val lastHitPush: Float = 0f       // 마지막 타가 상대를 밀치는 거리 (0 = 안 밀침)
+)
+
+// 수호자(아군 캐릭터) 한 명의 정보.
+// unlocked가 false면 강화 화면 목록에 나오지 않는다. (뽑기가 생기면 Characters.unlock(id)로 연다.)
 class CharacterData(
     val id: String,
     val name: String,
     val grade: Grade,
-    @param:DrawableRes val portrait: Int,        // 목록 카드에 쓰는 얼굴 초상화
-    val frames: Map<Pose, List<Int>>,            // 포즈별 프레임 이미지
+    @param:DrawableRes val portrait: Int,        // 목록 카드의 얼굴 초상화
+    val frames: Map<Pose, List<Int>>,            // 포즈별 그림
+    val stats: UnitStats,
+    val anchorX: Map<Int, Float> = emptyMap(),   // 그림별 발 위치(가로, 그림 픽셀). 없으면 그림 가운데
     unlocked: Boolean
 ) {
     var unlocked = unlocked
 
-    // 상세 패널에 보여 주는 전체 모습 = 대기 포즈의 첫 프레임
+    // 상세 패널에 보여 줄 전신 = 대기 포즈의 첫 그림
     @DrawableRes
     val fullBody: Int = frames.getValue(Pose.IDLE).first()
 }
 
-// 적 한 종류의 정보. 적은 뽑기로 얻지 않으므로 사용함/사용안함 상태가 없다.
+// 적 한 종류의 정보
 class EnemyData(
     val id: String,
     val name: String,
-    val frames: Map<Pose, List<Int>>
+    val frames: Map<Pose, List<Int>>,
+    val stats: UnitStats
 )
 
 object Characters {
@@ -39,21 +56,31 @@ object Characters {
             grade = Grade.HERO,
             portrait = R.drawable.character_spear_knight_portrait,
             frames = mapOf(
-                // f3은 눈을 감은 프레임이라 대기 동작에서 깜빡임으로 쓴다.
-                Pose.IDLE to listOf(R.drawable.character_spear_knight_frame_2, R.drawable.character_spear_knight_frame_3, R.drawable.character_spear_knight_frame_4),
+                // 대기: 첫 그림이 기본, 둘째 그림(눈 감음)은 깜빡일 때만 쓴다.
+                Pose.IDLE to listOf(R.drawable.character_spear_knight_frame_2, R.drawable.character_spear_knight_frame_3),
                 Pose.MOVE to listOf(R.drawable.character_spear_knight_frame_4),
                 Pose.WINDUP to listOf(R.drawable.character_spear_knight_frame_6),    // 기를 모으는 자세
                 Pose.ATTACK to listOf(R.drawable.character_spear_knight_frame_7),    // 창 찌르기
                 Pose.RECOVER to listOf(R.drawable.character_spear_knight_frame_8)    // 공격 후 자세
             ),
-            unlocked = true   // 사용함 고정. 뽑기 개발 후에는 뽑았을 때만 true
+            stats = UnitStats(maxHp = 120, attack = 25, range = 170f, speed = 90f, attackInterval = 1.2f, knockbackHpRatio = 0.34f, attackHits = 2, lastHitPush = 140f),
+            // 그림별 발 위치 (데모의 기준 x를 이 그림 크기로 환산)
+            anchorX = mapOf(
+                R.drawable.character_spear_knight_frame_2 to 241.9f,
+                R.drawable.character_spear_knight_frame_3 to 199.9f,
+                R.drawable.character_spear_knight_frame_4 to 227.3f,
+                R.drawable.character_spear_knight_frame_6 to 367.9f,
+                R.drawable.character_spear_knight_frame_7 to 242.2f,
+                R.drawable.character_spear_knight_frame_8 to 186.6f
+            ),
+            unlocked = true   // 뽑기 구현 전까지 고정
         )
     )
 
-    // 해당 등급에서 사용함인 수호자만
+    // 해당 등급에서 사용 가능한 수호자
     fun owned(grade: Grade): List<CharacterData> = all.filter { it.grade == grade && it.unlocked }
 
-    // 뽑기에서 나왔을 때 호출한다.
+    // 뽑기에서 얻었을 때 호출
     fun unlock(id: String) {
         all.firstOrNull { it.id == id }?.unlocked = true
     }
@@ -69,7 +96,8 @@ object Enemies {
             Pose.WINDUP to listOf(R.drawable.enemy_net_frame_6),
             Pose.ATTACK to listOf(R.drawable.enemy_net_frame_7),     // 돌진
             Pose.RECOVER to listOf(R.drawable.enemy_net_frame_8)
-        )
+        ),
+        stats = UnitStats(maxHp = 60, attack = 8, range = 120f, speed = 60f, attackInterval = 1.5f, knockbackHpRatio = 0.5f)
     )
 
     val all = listOf(netBall)
