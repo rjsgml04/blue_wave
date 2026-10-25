@@ -17,7 +17,9 @@ import mobile.example.bluewave.game.core.Assets
 import mobile.example.bluewave.game.core.Scene
 import mobile.example.bluewave.game.core.WORLD_HEIGHT
 import mobile.example.bluewave.game.core.WORLD_WIDTH
+import mobile.example.bluewave.game.component.CurrencyHud
 import mobile.example.bluewave.game.component.PressArea
+import mobile.example.bluewave.game.data.Currency
 
 // 로비. 오른쪽에 메뉴 4개, 왼쪽에 물고기/해파리/기포/비치볼 연출이 있다.
 // "탐사개시" -> onExplore, "수호자 강화" -> onUpgrade, "수호자 뽑기" -> onGacha. (편성은 "준비 중" 안내만)
@@ -32,6 +34,7 @@ class LobbyScene(
     private val bgPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val dst = RectF()
     private var time = 0f
+    private val hud = CurrencyHud(listOf(Currency.PEARL, Currency.CORAL), 36f, 36f)
 
     // ───────── 메뉴 ─────────
 
@@ -224,6 +227,7 @@ class LobbyScene(
         for (j in jellies) drawJelly(g, j)
         for (f in fishes) drawFish(g, f)
         drawBall(g)
+        hud.draw(g)
         drawMenuFeedback(g)
     }
 

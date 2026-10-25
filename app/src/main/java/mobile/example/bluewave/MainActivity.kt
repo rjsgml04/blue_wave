@@ -13,6 +13,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import mobile.example.bluewave.game.core.Assets
 import mobile.example.bluewave.game.core.GameView
+import mobile.example.bluewave.game.data.PlayerData
 import mobile.example.bluewave.game.data.StageInfo
 import mobile.example.bluewave.game.scene.BattleScene
 import mobile.example.bluewave.game.scene.GachaScene
@@ -35,6 +36,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Assets.init(this)
+        PlayerData.init(this)
 
         gameView = GameView(this)
         setContentView(gameView)

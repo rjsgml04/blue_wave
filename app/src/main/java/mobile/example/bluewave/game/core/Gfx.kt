@@ -254,6 +254,7 @@ class Gfx {
 
     // 이미지의 src 부분(null이면 전체)을 dst 자리에 그린다. paint의 알파/색이 이미지에 곱해진다.
     fun bitmap(bmp: Bitmap, src: Rect?, dst: RectF, paint: Paint? = null) {
+        setAdditive(paint?.xfermode != null)   // 빛(glow) 뒤에 그려도 이미지는 보통 방식으로 그려진다.
         val tint = if (paint == null) Color.WHITE else Color.argb(paint.alpha, 255, 255, 255)   // 이미지 원색 유지, 알파만 사용
         textured(textureOf(bmp), dst.left, dst.top, dst.right, dst.bottom,
             (src?.left ?: 0).toFloat() / bmp.width, (src?.top ?: 0).toFloat() / bmp.height,
