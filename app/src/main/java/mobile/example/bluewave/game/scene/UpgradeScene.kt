@@ -13,6 +13,7 @@ import mobile.example.bluewave.game.core.Scene
 import mobile.example.bluewave.game.core.WORLD_HEIGHT
 import mobile.example.bluewave.game.core.WORLD_WIDTH
 import mobile.example.bluewave.game.data.BaseUpgrade
+import mobile.example.bluewave.game.data.CastleAttack
 import mobile.example.bluewave.game.data.CharacterData
 import mobile.example.bluewave.game.data.Characters
 import mobile.example.bluewave.game.data.Currency
@@ -25,9 +26,10 @@ import mobile.example.bluewave.game.component.CurrencyIcon
 import mobile.example.bluewave.game.component.ImageButton
 import mobile.example.bluewave.game.component.PressArea
 
-// 강화 화면. 목록 맨 위의 "수호자" / "성" 탭으로 강화 대상을 고른다.
+// 강화 화면. 목록 맨 위의 "수호자" / "성" / "성 공격" 탭으로 대상을 고른다.
 //  - 수호자 탭: 등급 탭(기본/희귀/영웅/전설)에 맞는 수호자가 카드로 나온다.
 //  - 성 탭: 기지 강화 항목(BaseUpgrade: 조개 생산 속도 / 조개 총량 / 성 체력 ...)이 카드로 나온다.
+//  - 성 공격 탭: 성 공격 종류(CastleAttack: 파도/번개 ...)가 카드로 나온다. 카드를 누르면 바로 장착된다.
 // 카드를 누르면 오른쪽 패널에 내용이 나오고, "강화하기"를 누르면 산호를 쓰고 레벨이 오른다. (등급 탭, 패널, 버튼은 배경 그림)
 // 수호자 레벨은 소환되는 유닛의 체력/공격에, 기지 레벨은 다음 전투에 반영된다.
 class UpgradeScene(private val onBack: () -> Unit) : Scene {
@@ -67,13 +69,13 @@ class UpgradeScene(private val onBack: () -> Unit) : Scene {
     private var chosen: CharacterData? = null  // 선택한 수호자 (chosenBase와 둘 중 하나만 선택된다)
     private var chosenBase: BaseUpgrade? = null  // 선택한 기지 강화 항목
 
-    // "수호자" / "성" 탭: 목록 맨 위. castleTab이 true면 성 탭을 보고 있다.
-    private var castleTab = false
-    private val modeRects = List(2) { i ->
+    // "수호자" / "성" / "성 공격" 탭: 목록 맨 위. 지금 보고 있는 탭은 mode (TAB_GUARDIAN / TAB_CASTLE / TAB_ATTACK).
+    private var mode = TAB_GUARDIAN
+    private val modeRects = List(3) { i ->
         val l = listArea.left + CARD_PAD + i * (MODE_W + MODE_GAP)
         RectF(l, listArea.top + 12f, l + MODE_W, listArea.top + 12f + MODE_H)
     }
-    private val modeLabels = listOf("수호자", "성")
+    private val modeLabels = listOf("수호자", "성", "성 공격")
     private val modeAreas = modeRects.map { r -> PressArea { x, y -> r.contains(x, y) } }
 
     // 성 탭의 기지 강화 카드: 탭 아래에 가로 BASE_COLS개씩 채운다. (항목이 늘면 아래 줄로 내려간다)
@@ -84,6 +86,17 @@ class UpgradeScene(private val onBack: () -> Unit) : Scene {
         RectF(l, t, l + w, t + BASE_H)
     }
     private val baseAreas = baseRects.map { r -> PressArea { x, y -> r.contains(x, y) } }
+
+    // 성 공격 탭의 종류 카드: 가로 BASE_COLS개씩 채운다. (종류가 늘면 아래 줄로 내려간다)
+    private var attackType = PlayerData.castleAttackType()
+    private val attackRects = List(CastleAttack.entries.size) { i ->
+        val w = (listArea.width() - CARD_PAD * 2 - BASE_GAP * (BASE_COLS - 1)) / BASE_COLS
+        val l = listArea.left + CARD_PAD + (i % BASE_COLS) * (w + BASE_GAP)
+        val t = listArea.top + CARD_PAD + TAB_ROW_H + (i / BASE_COLS) * (BASE_H + BASE_GAP)
+        RectF(l, t, l + w, t + BASE_H)
+    }
+    private val attackAreas = attackRects.map { r -> PressArea { x, y -> r.contains(x, y) } }
+    private var chosenAttack: CastleAttack? = null  // 오른쪽 패널에 보여 줄 공격 종류
 
     private val seaLife = SeaLife(listOf(listArea, detailArea), intArrayOf(4, 2), intArrayOf(10, 6))
     private val particles = GradeParticles(listOf(listArea, detailArea))
@@ -158,8 +171,10 @@ class UpgradeScene(private val onBack: () -> Unit) : Scene {
         particles.draw(g)
 
         drawModeTabs(g)
-        if (castleTab) {
+        if (mode == TAB_CASTLE) {
             drawBaseButtons(g)
+        } else if (mode == TAB_ATTACK) {
+            drawAttackChoice(g)
         } else {
             if (cards.isEmpty()) {
                 g.text("이 등급의 수호자가 아직 없어요", listArea.centerX(), listArea.centerY(), hintText, shadow = true)
@@ -228,7 +243,7 @@ class UpgradeScene(private val onBack: () -> Unit) : Scene {
     // "수호자" / "성" 탭. 선택한 탭은 밝고 테두리가 진하다.
     private fun drawModeTabs(g: Gfx) {
         for ((i, r) in modeRects.withIndex()) {
-            val on = (i == 1) == castleTab
+            val on = i == mode
             uiFill.color = if (on) Color.rgb(30, 110, 140) else Color.rgb(0, 25, 45)
             uiFill.alpha = if (on) 230 else 150
             g.roundRect(r, MODE_H / 2f, uiFill)
@@ -272,6 +287,53 @@ class UpgradeScene(private val onBack: () -> Unit) : Scene {
         }
     }
 
+    // 성 공격 종류 카드: 이름과 "장착 중" 표시. 선택한 카드는 테두리가 깜빡인다.
+    private fun drawAttackChoice(g: Gfx) {
+        for ((i, a) in CastleAttack.entries.withIndex()) {
+            val r = attackRects[i]
+            g.roundRect(r, CARD_RADIUS, cardBack)
+            nameText.textSize = 28f
+            g.text(a.label, r.centerX(), r.top + 48f, nameText, shadow = true)
+            if (a == attackType) {
+                nameText.textSize = 24f
+                nameText.color = Color.rgb(150, 240, 170)
+                g.text("장착 중", r.centerX(), r.top + 88f, nameText, shadow = true)
+                nameText.color = Color.WHITE
+            }
+            if (attackAreas[i].pressed) g.roundRect(r, CARD_RADIUS, pressPaint)
+
+            val isChosen = a == chosenAttack
+            cardBorder.color = if (a == attackType) Color.rgb(150, 240, 170) else Color.rgb(120, 220, 255)
+            cardBorder.strokeWidth = if (isChosen) 7f else 3f
+            cardBorder.alpha = if (isChosen) 255 else 150
+            g.roundRect(r, CARD_RADIUS, cardBorder)
+            if (isChosen) {
+                val pulse = 0.5f + 0.5f * sin(time * 2f * PI.toFloat() / 1.4f)
+                cardBorder.strokeWidth = 4f
+                cardBorder.alpha = (60 + 120 * pulse).toInt()
+                g.roundRect(r.left - 6f, r.top - 6f, r.right + 6f, r.bottom + 6f, CARD_RADIUS + 4f, cardBorder)
+            }
+        }
+    }
+
+    // 성 공격 종류 패널: 이름, 설명, 장착 상태 (선택 전에는 안내 문구)
+    private fun drawAttackDetail(g: Gfx, a: CastleAttack) {
+        val cx = detailArea.centerX()
+        nameText.textSize = 44f
+        g.text(a.label, cx, detailArea.top + 170f, nameText, shadow = true)
+        nameText.textSize = 26f
+        nameText.color = Color.rgb(190, 215, 230)
+        g.text(a.desc, cx, detailArea.top + 240f, nameText, shadow = true)
+        nameText.color = Color.WHITE
+        stripRect.set(detailArea.left + 14f, detailArea.bottom - 124f, detailArea.right - 14f, detailArea.bottom - 14f)
+        g.roundRect(stripRect, 18f, cardStrip)
+        val equipped = a == attackType
+        nameText.textSize = 34f
+        nameText.color = if (equipped) Color.rgb(150, 240, 170) else Color.WHITE
+        g.text(if (equipped) "장착 중" else "눌러서 장착", stripRect.centerX(), stripRect.centerY() + 12f, nameText, shadow = true)
+        nameText.color = Color.WHITE
+    }
+
     // 카드: 초상화 + 아래 이름 띠. 선택한 카드는 등급 색 테두리가 빛난다.
     private fun drawCard(g: Gfx, c: Card) {
         val grade = c.data.grade
@@ -306,6 +368,12 @@ class UpgradeScene(private val onBack: () -> Unit) : Scene {
     private fun drawDetail(g: Gfx) {
         val c = chosen
         val b = chosenBase
+        if (mode == TAB_ATTACK) {
+            val a = chosenAttack
+            if (a == null) g.text("성 공격을 선택해 주세요", detailArea.centerX(), detailArea.centerY(), hintText, shadow = true)
+            else drawAttackDetail(g, a)
+            return
+        }
         if (b != null) {
             drawBaseDetail(g, b)
             return
@@ -397,12 +465,12 @@ class UpgradeScene(private val onBack: () -> Unit) : Scene {
     // 선택하지 않은 탭은 어둡게, 선택한 탭은 등급 색 테두리를 깜빡인다.
     private fun drawTabs(g: Gfx) {
         for ((i, r) in tabRects.withIndex()) {
-            if (i != selected || castleTab) {
+            if (i != selected || mode != TAB_GUARDIAN) {
                 dimPaint.alpha = 110
                 g.roundRect(r, 20f, dimPaint)
             }
         }
-        if (castleTab) return   // 성 탭에서는 등급 탭이 선택되어 있지 않다.
+        if (mode != TAB_GUARDIAN) return   // 수호자 탭이 아니면 등급 탭이 선택되어 있지 않다.
         val pulse = 0.5f + 0.5f * sin(time * 2f * PI.toFloat() / 1.4f)
         tabGlow.color = Grade.entries[selected].color
         tabGlow.alpha = (150 + 100 * pulse).toInt()
@@ -413,15 +481,24 @@ class UpgradeScene(private val onBack: () -> Unit) : Scene {
     override fun onTouch(action: Int, x: Float, y: Float) {
         back.onTouch(action, x, y)
         if (enhanceArea.onTouch(action, x, y)) enhance()
-        if (!castleTab) {   // 성 탭에서는 등급 탭이 눌리지 않는다.
+        if (mode == TAB_GUARDIAN) {   // 수호자 탭이 아니면 등급 탭이 눌리지 않는다.
             for ((i, area) in tabAreas.withIndex()) {
                 if (area.onTouch(action, x, y)) selectGrade(i)
             }
         }
         for ((i, area) in modeAreas.withIndex()) {
-            if (area.onTouch(action, x, y)) setCastleTab(i == 1)
+            if (area.onTouch(action, x, y)) setMode(i)
         }
-        if (castleTab) {
+        if (mode == TAB_ATTACK) {
+            for ((i, area) in attackAreas.withIndex()) {
+                if (area.onTouch(action, x, y)) {
+                    chosenAttack = CastleAttack.entries[i]
+                    attackType = CastleAttack.entries[i]
+                    PlayerData.setCastleAttackType(attackType)
+                    showToast("${attackType.label} 장착")
+                }
+            }
+        } else if (mode == TAB_CASTLE) {
             for ((i, area) in baseAreas.withIndex()) {
                 if (area.onTouch(action, x, y)) {
                     chosenBase = BaseUpgrade.entries[i]
@@ -438,12 +515,13 @@ class UpgradeScene(private val onBack: () -> Unit) : Scene {
         }
     }
 
-    // 수호자 탭과 성 탭을 바꾼다. 선택은 비운다.
-    private fun setCastleTab(on: Boolean) {
-        if (castleTab == on) return
-        castleTab = on
+    // 수호자 / 성 / 성 공격 탭을 바꾼다. 선택은 비운다.
+    private fun setMode(m: Int) {
+        if (mode == m) return
+        mode = m
         chosen = null
         chosenBase = null
+        chosenAttack = null
     }
 
     private fun selectGrade(index: Int) {
@@ -468,6 +546,9 @@ class UpgradeScene(private val onBack: () -> Unit) : Scene {
         const val CARD_RADIUS = 18f
         const val STRIP_H = 36f         // 이름 띠 높이
         const val TAB_ROW_H = 76f       // 목록 맨 위 "수호자/성" 탭이 차지하는 높이
+        const val TAB_GUARDIAN = 0
+        const val TAB_CASTLE = 1
+        const val TAB_ATTACK = 2
         const val MODE_W = 150f
         const val MODE_H = 52f
         const val MODE_GAP = 12f

@@ -15,6 +15,7 @@ import mobile.example.bluewave.game.core.Assets
 import mobile.example.bluewave.game.core.Scene
 import mobile.example.bluewave.game.core.WORLD_HEIGHT
 import mobile.example.bluewave.game.core.WORLD_WIDTH
+import mobile.example.bluewave.game.data.CastleAttack
 import mobile.example.bluewave.game.data.CharacterData
 import mobile.example.bluewave.game.data.Characters
 import mobile.example.bluewave.game.data.Currency
@@ -57,6 +58,12 @@ class BattleScene(
     private val enemyCastle = Assets.bitmap(R.drawable.enemy_castle)
 
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val lightningFrames = listOf(
+        R.drawable.effect_lightning_frame_1, R.drawable.effect_lightning_frame_2,
+        R.drawable.effect_lightning_frame_3, R.drawable.effect_lightning_frame_4,
+        R.drawable.effect_lightning_frame_5, R.drawable.effect_lightning_frame_6,
+        R.drawable.effect_lightning_frame_7, R.drawable.effect_lightning_frame_8
+    ).map { Assets.bitmap(it) }
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 0, 0, 0) }
     private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
@@ -93,6 +100,7 @@ class BattleScene(
         var cooldown = 0f        // 다음 공격까지 남은 시간
         var target: BattleUnit? = null
         var knockbacks = 0       // 지금까지 밀려난 횟수
+        var slowTime = 0f        // 번개에 맞아 느려진 채로 남은 시간
         var knockTime = -1f      // 밀려나는 중이면 경과 시간 (-1 = 아님)
         var knockFromX = 0f      // 밀려나기 시작한 자리
         var knockDistance = 0f   // 이번에 밀려나는 거리
@@ -141,6 +149,9 @@ class BattleScene(
     // 성 공격: 오른쪽 아래 버튼. 쿨타임이 끝나면 아군 성 앞의 적에게 피해를 주고 밀어낸다. (범위/공격력은 강화 화면의 성 탭)
     private val castleRange = PlayerData.castleRange().toFloat()
     private val castleAttack = PlayerData.castleAttack()
+    private val castleType = PlayerData.castleAttackType()
+    private val boltTargets = ArrayList<BattleUnit>()   // 번개가 떨어지는 중인 적 (닿으면 피해)
+    private val boltXs = ArrayList<Float>()   // 번개가 내리치는 x (맵 좌표)
     private var castleCooldown = 0f
     private var castleFlash = 0f
     private var castleBlast = -1f   // 성 공격 이펙트 경과 시간 (-1 = 없음)
@@ -275,6 +286,15 @@ class BattleScene(
         }
         if (castleBlast >= 0f) {
             castleBlast += dt
+            // 번개는 줄기가 바닥에 닿는 순간에 피해를 준다.
+            if (boltTargets.isNotEmpty() && castleBlast >= LIGHTNING_HIT_TIME) {
+                for (u in boltTargets) {
+                    if (u.hp <= 0) continue
+                    hit(u, castleAttack * LIGHTNING_DAMAGE_MUL)
+                    if (u.hp > 0) u.slowTime = PlayerData.lightningSlowSeconds()   // 살아남은 적은 잠깐 거의 멈춘다.
+                }
+                boltTargets.clear()
+            }
             if (castleBlast >= BLAST_SECONDS) castleBlast = -1f
         }
         for (i in slotCooldown.indices) {
@@ -288,6 +308,8 @@ class BattleScene(
             }
         }
     }
+
+    private fun speedOf(u: BattleUnit) = if (u.slowTime > 0f) LIGHTNING_SLOW_SPEED else u.stats.speed
 
     // 쿨타임이 끝났고 조개가 충분하면 조개를 쓰고 소환한다.
     private fun trySummon(i: Int, c: CharacterData) {
@@ -308,13 +330,22 @@ class BattleScene(
     }
 
     // 성 공격 (테스트용 기능): 성 가장자리에서 castleRange 안의 적 유닛에게 피해를 주고 뒤로 민다.
+    // 파도: 범위 안의 모든 적을 때리고 민다. 번개: 범위 안에서 가장 가까운 적 LIGHTNING_TARGETS명에게 강한 피해.
     private fun fireCastle() {
         if (castleCooldown > 0f) return
         castleCooldown = CASTLE_COOLDOWN
         castleBlast = 0f
-        for (u in units) {
-            if (u.team != Team.ENEMY || u.structure || u.hp <= 0) continue
-            if (u.x - allyRect.right <= castleRange) {
+        val inRange = units.filter { it.team == Team.ENEMY && !it.structure && it.hp > 0 && it.x - allyRect.right <= castleRange }
+        boltXs.clear()
+        boltTargets.clear()
+        if (castleType == CastleAttack.LIGHTNING) {
+            for (u in inRange.sortedBy { it.x }.take(LIGHTNING_TARGETS)) {
+                boltTargets.add(u)
+                boltXs.add(u.x)
+            }
+            if (boltXs.isEmpty()) boltXs.add(allyRect.right + castleRange * 0.6f)   // 맞을 적이 없어도 한 줄기는 내리친다.
+        } else {
+            for (u in inRange) {
                 hit(u, castleAttack)
                 startKnockback(u, CASTLE_PUSH)
             }
@@ -350,6 +381,7 @@ class BattleScene(
             u.age += dt
             u.poseTime += dt
             u.cooldown -= dt
+            if (u.slowTime > 0f) u.slowTime -= dt
             u.fadeTime += dt
         }
         for (u in units) if (u.hp > 0 && !u.structure) {
@@ -486,7 +518,7 @@ class BattleScene(
             m.update(dt, u.x, bottom, false, u.stepPhase)
         } else {
             val stopX = enemyRect.left - ALLY_STOP_GAP
-            val next = min(u.x + u.dir * u.stats.speed * dt, stopX)
+            val next = min(u.x + u.dir * speedOf(u) * dt, stopX)
             val moving = next != u.x
             u.stepPhase += abs(next - u.x) / RUN_STEP_LENGTH
             u.x = next
@@ -533,7 +565,7 @@ class BattleScene(
         } else {
             // 대상이 멀다: 상대 요새 쪽으로 걷고, 요새 앞에서 멈춘다.
             val stopX = if (u.team == Team.UNIT) enemyRect.left - ALLY_STOP_GAP else allyRect.right + NET_STOP_GAP
-            val next = u.x + u.dir * u.stats.speed * dt
+            val next = u.x + u.dir * speedOf(u) * dt
             val clamped = if (u.team == Team.UNIT) min(next, stopX) else max(next, stopX)
             val moving = clamped != u.x
             u.stepPhase += abs(clamped - u.x) / RUN_STEP_LENGTH   // 걸은 거리에 맞춰 다리를 움직인다. (발 미끄러짐 방지)
@@ -566,6 +598,10 @@ class BattleScene(
     // 성 공격 이펙트: 성 앞 바닥에서 충격파 고리가 범위 끝까지 퍼진다. (p: 0 시작 ~ 1 끝)
     private fun drawCastleBlast(g: Gfx) {
         if (castleBlast < 0f) return
+        if (castleType == CastleAttack.LIGHTNING) {
+            drawLightning(g)
+            return
+        }
         val p = castleBlast / BLAST_SECONDS
         val fade = 1f - p
         val x0 = allyRect.right
@@ -586,6 +622,18 @@ class BattleScene(
         uiPaint.color = Color.argb((200 * fade).toInt(), 255, 255, 255)
         g.oval(x0 - rx * 0.82f, cy - ry * 0.82f, x0 + rx * 0.82f, cy + ry * 0.82f, uiPaint)
         g.restore()
+    }
+
+    // 번개 이펙트: 스프라이트 8컷이 하늘에서 적 위치까지 내리꽂히고, 맞은 자리에서 불꽃이 퍼지며 사라진다.
+    // 그림의 번개 줄기 끝(LIGHTNING_HIT_Y)이 적 발밑에 닿도록 놓는다.
+    private fun drawLightning(g: Gfx) {
+        val index = (castleBlast / BLAST_SECONDS * lightningFrames.size).toInt().coerceIn(0, lightningFrames.size - 1)
+        val bmp = lightningFrames[index]
+        val s = LIGHTNING_SCALE
+        for (bx in boltXs) {
+            dst.set(bx - bmp.width * s / 2f, GROUND_Y - LIGHTNING_HIT_Y * s, bx + bmp.width * s / 2f, GROUND_Y - LIGHTNING_HIT_Y * s + bmp.height * s)
+            g.bitmap(bmp, null, dst, bitmapPaint)
+        }
     }
 
     // 성 위의 체력 표시: 체력 바와 "현재 / 최대" 숫자
@@ -1161,6 +1209,12 @@ class BattleScene(
         const val CASTLE_COOLDOWN = 20f
         const val CASTLE_PUSH = 120f        // 맞은 적이 밀려나는 거리
         const val BLAST_SECONDS = 0.7f
+        const val LIGHTNING_TARGETS = 3     // 번개가 한 번에 내리치는 적 수
+        const val LIGHTNING_DAMAGE_MUL = 2  // 번개는 파도보다 한 명에게 강하다
+        const val LIGHTNING_HIT_TIME = BLAST_SECONDS * 0.6f   // 충격 컷(5번째)이 터진 직후
+        const val LIGHTNING_SLOW_SPEED = 1f                  // 번개에 맞은 적의 이동 속도
+        const val LIGHTNING_SCALE = 1.1f    // 번개 그림 배율 (줄기가 하늘 끝에서 바닥까지 닿는다)
+        const val LIGHTNING_HIT_Y = 775f    // 번개 그림 안에서 줄기 끝(맞는 자리)의 y
 
         // 요새 능력치. 움직이거나 공격하지 않고 넉백도 없다.
         fun towerStats(hp: Int) = UnitStats(maxHp = hp, attack = 0, range = 0f, speed = 0f, attackInterval = 0f)

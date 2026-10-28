@@ -42,6 +42,7 @@ android {
                     "src/main/images/interface",   // 버튼, 팝업 등 (interface_)
                     "src/main/images/character",   // 아군 캐릭터 (character_)
                     "src/main/images/enemy",       // 적 (enemy_)
+                    "src/main/images/effect",      // 이펙트 (effect_)
                     "src/main/sounds/background_music"  // 배경음악 (background_music_)
                 )
             )

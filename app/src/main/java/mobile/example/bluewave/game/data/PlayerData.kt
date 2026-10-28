@@ -36,6 +36,14 @@ enum class BaseUpgrade(val key: String, val label: String) {
     }
 }
 
+// 성 공격 종류. 성 탭에서 하나를 골라 전투 버튼에 쓴다.
+//  - 파도: 범위 안의 모든 적에게 피해를 주고 뒤로 민다.
+//  - 번개: 범위 안에서 가까운 적 몇 명에게 강한 피해를 준다. (밀어내지 않는다)
+enum class CastleAttack(val key: String, val label: String, val desc: String) {
+    WAVE("wave", "파도 공격", "범위 안의 모든 적을 밀어낸다"),
+    LIGHTNING("lightning", "번개 공격", "가까운 적 3명을 강하게 내리친다")
+}
+
 // 플레이어가 모은 재화와 수호자/기지 레벨. SharedPreferences에 저장해서 앱을 껐다 켜도 유지된다.
 // MainActivity.onCreate에서 init() 후 사용한다.
 object PlayerData {
@@ -107,6 +115,18 @@ object PlayerData {
     fun castleHp(): Int = BaseUpgrade.CASTLE_HP.valueAt(levelOf(BaseUpgrade.CASTLE_HP))
 
     fun castleAttack(): Int = BaseUpgrade.CASTLE_ATTACK.valueAt(levelOf(BaseUpgrade.CASTLE_ATTACK))
+
+    // 번개에 맞고 살아남은 적이 느려지는 시간. 성 공격력을 강화할 때마다 0.1초씩 늘어난다.
+    fun lightningSlowSeconds(): Float = 1f + 0.1f * (levelOf(BaseUpgrade.CASTLE_ATTACK) - 1)
+
+    fun castleAttackType(): CastleAttack {
+        val key = prefs.getString("castle_attack_type", CastleAttack.WAVE.key)
+        return CastleAttack.entries.firstOrNull { it.key == key } ?: CastleAttack.WAVE
+    }
+
+    fun setCastleAttackType(t: CastleAttack) {
+        prefs.edit().putString("castle_attack_type", t.key).apply()
+    }
 
     fun castleRange(): Int = BaseUpgrade.CASTLE_RANGE.valueAt(levelOf(BaseUpgrade.CASTLE_RANGE))
 }
