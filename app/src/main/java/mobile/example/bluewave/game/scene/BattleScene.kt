@@ -506,7 +506,9 @@ class BattleScene(
         val t = u.target
         if (t == null || t.hp <= 0 || gap(u, t) > u.stats.range * HIT_MARGIN) return
         hit(t, u.stats.attack)
-        if (u.hitIndex >= u.stats.attackHits && u.stats.lastHitPush > 0f && !t.structure && t.hp > 0) {
+        if (u.hitIndex >= u.stats.attackHits && u.stats.lastHitPush > 0f && !t.structure && t.hp > 0 &&
+            Math.random() < u.stats.lastHitPushChance
+        ) {
             startKnockback(t, u.stats.lastHitPush)
         }
     }

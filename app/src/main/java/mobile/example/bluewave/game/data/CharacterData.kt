@@ -18,12 +18,14 @@ class UnitStats(
     val attackInterval: Float,        // 공격 시작 후 다음 공격까지의 시간(초)
     val knockbackHpRatio: Float = 0f, // 최대 체력의 이 비율이 깎일 때마다 뒤로 밀려남 (0 = 안 밀림, 요새는 0)
     val attackHits: Int = 1,          // 한 번 공격에 연달아 내는 타수
-    val lastHitPush: Float = 0f       // 마지막 타가 상대를 밀치는 거리 (0 = 안 밀침)
+    val lastHitPush: Float = 0f,      // 마지막 타가 상대를 밀치는 거리 (0 = 안 밀침)
+    val lastHitPushChance: Float = 1f // 마지막 타가 상대를 밀칠 확률 (0 ~ 1)
 ) {
     // 체력과 공격에 배율을 곱한 능력치 (스테이지 난이도, 수호자 레벨에 쓴다)
     fun scaled(scale: Float) = UnitStats(
         maxHp = (maxHp * scale + 0.5f).toInt(), attack = (attack * scale + 0.5f).toInt(), range = range, speed = speed,
-        attackInterval = attackInterval, knockbackHpRatio = knockbackHpRatio, attackHits = attackHits, lastHitPush = lastHitPush
+        attackInterval = attackInterval, knockbackHpRatio = knockbackHpRatio, attackHits = attackHits, lastHitPush = lastHitPush,
+        lastHitPushChance = lastHitPushChance
     )
 }
 
@@ -75,7 +77,7 @@ object Characters {
                 Pose.RECOVER to listOf(R.drawable.character_spear_knight_frame_8)    // 공격 후 자세
             ),
             // 이동/공격 속도와 사거리는 모션 데모(spear_knight_demo.html)에 맞춘 값: 달리기 150, 공격 사이클 3.69초(2.95 / 0.8), 마지막 타 밀치기 148
-            stats = UnitStats(maxHp = 120, attack = 25, range = 222f, speed = 150f, attackInterval = 3.69f, knockbackHpRatio = 0.34f, attackHits = 2, lastHitPush = 148f),
+            stats = UnitStats(maxHp = 120, attack = 25, range = 222f, speed = 150f, attackInterval = 3.69f, knockbackHpRatio = 0.34f, attackHits = 2, lastHitPush = 148f, lastHitPushChance = 0.2f),
             summonCost = 750,
             summonCooldown = 15f,
             // 그림별 발 위치 (데모의 기준 x를 이 그림 크기로 환산)
