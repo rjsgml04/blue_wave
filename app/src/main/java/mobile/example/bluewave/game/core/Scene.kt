@@ -13,4 +13,8 @@ interface Scene {
 
     // x, y는 월드 좌표. action은 MotionEvent.ACTION_DOWN / MOVE / UP
     fun onTouch(action: Int, x: Float, y: Float) {}
+
+    // 두 손가락으로 벌리거나 오므릴 때 프레임마다 호출된다. factor는 직전보다 벌어진 배율(>1 벌림, <1 오므림),
+    // x, y는 두 손가락의 가운데(월드 좌표). 핀치가 시작되면 하던 한 손가락 터치는 놓은 것으로 처리된다.
+    fun onPinch(factor: Float, x: Float, y: Float) {}
 }

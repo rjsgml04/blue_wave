@@ -44,7 +44,7 @@ import kotlin.math.min
 // 창기사: 달리기, 2연속 찌르기, 이펙트를 SpearKnightMotion(모션 데모와 같은 값)이 맡고, 입자는 KnightFx가 그린다.
 //
 // 좌표: 맵 좌표는 왼쪽 끝이 x=0, 오른쪽 끝이 x=MAP_WIDTH다.
-//   cameraX는 화면 왼쪽 끝의 맵 좌표이고, ZOOM배 확대해서 보여 주므로 한 번에 맵의 일부만 보인다.
+//   cameraX는 화면 왼쪽 끝의 맵 좌표이고, zoom배 확대해서 보여 주므로 한 번에 맵의 일부만 보인다. (zoom은 두 손가락으로 바꾼다.)
 //
 // 배경: 그림 한 장을 좌우로 뒤집어 이어 붙여 길게 만든다. (이음새는 같은 자리가 맞닿아 끊기지 않는다.)
 //   구간1 = 그림 0~50% (왼쪽 끝, 아군 요새) / 구간2 = 50~45% 뒤집음 (가운데) / 구간3 = 45~100% (오른쪽 끝, 적 요새)
@@ -237,8 +237,10 @@ class BattleScene(
 
     // ───────── 카메라 ─────────
     private var cameraX = 0f              // 시작은 맨 왼쪽 (아군 요새)
-    private val cameraY = WORLD_HEIGHT - VIEW_HEIGHT   // 세로는 땅에 고정
-    private val maxCameraX = MAP_WIDTH - VIEW_WIDTH
+    private var zoom = DEFAULT_ZOOM       // 두 손가락으로 MIN_ZOOM ~ MAX_ZOOM 사이에서 바꾼다.
+    private val viewWidth get() = WORLD_WIDTH / zoom                // 한 번에 보이는 맵 구간 (가로)
+    private val cameraY get() = FEET_Y - FEET_SCREEN_Y / zoom       // 세로는 땅에 고정: 줌이 바뀌어도 발이 화면의 같은 높이에 있다.
+    private val maxCameraX get() = MAP_WIDTH - viewWidth
 
     private var dragging = false
     private var lastTouchX = 0f           // 직전 터치 x (월드 좌표)
@@ -261,7 +263,7 @@ class BattleScene(
         updateUnits(dt)
         if (dragging) {
             // 손가락이 오른쪽으로 가면 카메라는 왼쪽으로 간다.
-            val moved = -dragDelta / ZOOM
+            val moved = -dragDelta / zoom
             cameraX += moved
             // 손을 뗄 때 쓸 속도 (이전 값과 섞어 부드럽게)
             if (dt > 0f) cameraSpeed = cameraSpeed * 0.6f + (moved / dt) * 0.4f
@@ -819,7 +821,7 @@ class BattleScene(
             g.scale(pad, pad, WORLD_WIDTH / 2f, WORLD_HEIGHT / 2f)
             g.translate(sin(time * 38f) * shake * 0.5f, cos(time * 31f) * shake * 0.35f)
         }
-        g.scale(ZOOM, ZOOM)
+        g.scale(zoom, zoom)
         g.translate(-cameraX, -cameraY)
 
         drawBackground(g)
@@ -1148,7 +1150,7 @@ class BattleScene(
         var x = 0f
         for (seg in SEGMENTS) {
             val w = (seg.srcEnd - seg.srcStart).let { if (it < 0) -it else it } * IMAGE_WIDTH
-            if (x + w >= cameraX && x <= cameraX + VIEW_WIDTH) drawSegment(g, seg, x, w)
+            if (x + w >= cameraX && x <= cameraX + viewWidth) drawSegment(g, seg, x, w)
             x += w
         }
     }
@@ -1157,16 +1159,19 @@ class BattleScene(
     private fun drawSegment(g: Gfx, seg: Segment, x: Float, w: Float) {
         val from = min(seg.srcStart, seg.srcEnd)
         val to = max(seg.srcStart, seg.srcEnd)
-        src.set((from * background.width).toInt(), 0, (to * background.width).toInt(), background.height)
+        val left = (from * background.width).toInt()
+        val right = (to * background.width).toInt()
+        g.save()
+        if (seg.srcStart > seg.srcEnd) g.scale(-1f, 1f, x + w / 2f, 0f)   // 구간 가운데 기준으로 뒤집기
+        src.set(left, 0, right, background.height)
         dst.set(x, 0f, x + w, WORLD_HEIGHT)
-        if (seg.srcStart > seg.srcEnd) {
-            g.save()
-            g.scale(-1f, 1f, x + w / 2f, 0f)   // 구간 가운데 기준으로 뒤집기
-            g.bitmap(background, src, dst, bitmapPaint)
-            g.restore()
-        } else {
-            g.bitmap(background, src, dst, bitmapPaint)
-        }
+        g.bitmap(background, src, dst, bitmapPaint)
+        // 줌 아웃하면 그림 아래가 비므로, 그림 맨 아래 띠를 아래로 뒤집어 이어 붙인다.
+        src.set(left, background.height - (background.height * BG_EXTRA / WORLD_HEIGHT).toInt(), right, background.height)
+        g.scale(1f, -1f, 0f, WORLD_HEIGHT)
+        dst.set(x, WORLD_HEIGHT - BG_EXTRA, x + w, WORLD_HEIGHT)
+        g.bitmap(background, src, dst, bitmapPaint)
+        g.restore()
     }
 
     // 요새: 그림자 위에 그린다.
@@ -1198,8 +1203,18 @@ class BattleScene(
         barPaint.style = Paint.Style.STROKE
         barPaint.strokeWidth = 3f
         barPaint.color = Color.WHITE
-        dst.set(left + cameraX * scale, top - 3f, left + (cameraX + VIEW_WIDTH) * scale, top + barH + 3f)
+        dst.set(left + cameraX * scale, top - 3f, left + (cameraX + viewWidth) * scale, top + barH + 3f)
         g.roundRect(dst, 6f, barPaint)
+    }
+
+    // 두 손가락 확대/축소: 손가락 가운데에 있던 맵 자리가 그대로 그 자리에 머물도록 카메라를 옮긴다.
+    override fun onPinch(factor: Float, x: Float, y: Float) {
+        if (paused || result != null) return
+        dragging = false
+        cameraSpeed = 0f
+        val focus = cameraX + x / zoom
+        zoom = (zoom * factor).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        cameraX = (focus - x / zoom).coerceIn(0f, maxCameraX)
     }
 
     override fun onTouch(action: Int, x: Float, y: Float) {
@@ -1259,9 +1274,10 @@ class BattleScene(
         const val SLOT_GAP = 8f
         const val SLOT_PAD = 10f
 
-        const val ZOOM = 1.3f                          // 확대 배율
-        const val VIEW_WIDTH = WORLD_WIDTH / ZOOM      // 한 번에 보이는 맵 구간 (가로)
-        const val VIEW_HEIGHT = WORLD_HEIGHT / ZOOM    // 한 번에 보이는 맵 구간 (세로)
+        const val DEFAULT_ZOOM = 1.3f                  // 처음 배율
+        const val MIN_ZOOM = 1.0f                      // 가장 줄인 배율 (맵 가로의 대부분이 보인다)
+        const val MAX_ZOOM = 2.0f                      // 가장 키운 배율
+        const val BG_EXTRA = 60f                       // 줌 아웃으로 비는 배경 아래를 채우는 띠 높이
 
         const val IMAGE_WIDTH = WORLD_WIDTH            // 그림 한 장이 맵에서 차지하는 가로 길이
         val SEGMENTS = listOf(Segment(0f, 0.5f), Segment(0.5f, 0.45f), Segment(0.45f, 1f))
@@ -1341,8 +1357,12 @@ class BattleScene(
         const val NET_BREAK_SECONDS = 0.45f    // 남은 시간이 이 아래면 풀리는 컷(7)
         const val NET_FADE_SECONDS = 0.22f     // 남은 시간이 이 아래면 사라지는 컷(8)
 
-        const val GROUND_Y = 730f        // 바닥 높이
+        const val GROUND_Y = 595f        // 바닥 높이 (소환 칸(가운데 아래)이 캐릭터를 가리지 않도록 높게 둔다)
         const val TOWER_HEIGHT = 310f    // 요새를 그리는 높이
+
+        const val FEET_Y = GROUND_Y + 30f   // 적의 발 높이(맵 좌표). 줌이 바뀌어도 이 높이가 화면의 같은 자리에 온다.
+        // 처음 배율에서 맵 아래를 화면 아래에 맞췄을 때 발이 오는 화면 높이
+        const val FEET_SCREEN_Y = (FEET_Y - (WORLD_HEIGHT - WORLD_HEIGHT / DEFAULT_ZOOM)) * DEFAULT_ZOOM
         const val ALLY_CENTER_X = 200f   // 아군 요새 중심 x (적 요새는 MAP_WIDTH - 200)
     }
 }

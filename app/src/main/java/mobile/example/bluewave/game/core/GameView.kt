@@ -24,7 +24,8 @@ class GameView @JvmOverloads constructor(
 ) : GLSurfaceView(context, attrs) {
 
     // 터치는 UI 스레드에서 들어오므로 큐에 담았다가 GL 스레드에서 처리한다.
-    private class TouchEvent(val action: Int, val x: Float, val y: Float)
+    // pinch > 0이면 핀치 한 번의 변화(직전 대비 배율)이고, 0이면 일반 터치다.
+    private class TouchEvent(val action: Int, val x: Float, val y: Float, val pinch: Float = 0f)
 
     private val touches = ConcurrentLinkedQueue<TouchEvent>()
 
@@ -55,6 +56,7 @@ class GameView @JvmOverloads constructor(
 
     private companion object {
         const val FADE_SECONDS = 0.35f   // 어두워지는 시간, 밝아지는 시간 각각
+        const val WHEEL_STEP = 1.12f     // 휠 한 칸당 확대 배율 (아래로 굴리면 반대로 줄어든다)
     }
 
     // 전환 효과와 함께 장면을 바꾼다. factory는 화면이 가려진 뒤 실행돼서 이미지 로딩이 보이지 않는다.
@@ -89,16 +91,58 @@ class GameView @JvmOverloads constructor(
 
     fun pause() = onPause()
 
-    // 화면 좌표를 월드 좌표로 바꿔 큐에 담는다.
+    private var pinching = false       // 두 손가락이 닿아 있는 동안 true. 모든 손가락을 뗄 때까지 한 손가락 터치는 막는다.
+    private var lastPinchDistance = 0f
+
+    private fun pinchDistance(e: MotionEvent) = Math.hypot((e.getX(0) - e.getX(1)).toDouble(), (e.getY(0) - e.getY(1)).toDouble()).toFloat()
+
+    // 화면 좌표를 월드 좌표로 바꿔 큐에 담는다. 두 손가락이면 핀치로 바꿔서 담는다.
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
-                val wx = (event.x - offsetX) / scale
-                val wy = (event.y - offsetY) / scale
-                touches.add(TouchEvent(event.actionMasked, wx, wy))
+            MotionEvent.ACTION_POINTER_DOWN -> if (event.pointerCount == 2) {
+                // 하던 한 손가락 터치는 화면 밖에서 뗀 것으로 처리해 눌린 버튼이나 끌기를 끝낸다.
+                touches.add(TouchEvent(MotionEvent.ACTION_UP, -10000f, -10000f))
+                pinching = true
+                lastPinchDistance = pinchDistance(event)
             }
+            MotionEvent.ACTION_MOVE -> if (pinching) {
+                if (event.pointerCount >= 2) {
+                    val d = pinchDistance(event)
+                    if (lastPinchDistance > 0f && d > 0f) {
+                        val wx = ((event.getX(0) + event.getX(1)) / 2f - offsetX) / scale
+                        val wy = ((event.getY(0) + event.getY(1)) / 2f - offsetY) / scale
+                        touches.add(TouchEvent(MotionEvent.ACTION_MOVE, wx, wy, d / lastPinchDistance))
+                    }
+                    lastPinchDistance = d
+                }
+            } else {
+                addTouch(event)
+            }
+            MotionEvent.ACTION_DOWN -> {
+                pinching = false
+                addTouch(event)
+            }
+            MotionEvent.ACTION_UP -> if (pinching) pinching = false else addTouch(event)
+            MotionEvent.ACTION_CANCEL -> pinching = false
         }
         return true
+    }
+
+    // 마우스 휠: 위로 굴리면 확대, 아래로 굴리면 축소. 핀치와 같은 방식으로 Scene에 넘긴다.
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL && event.isFromSource(android.view.InputDevice.SOURCE_CLASS_POINTER)) {
+            val wx = (event.x - offsetX) / scale
+            val wy = (event.y - offsetY) / scale
+            touches.add(TouchEvent(MotionEvent.ACTION_MOVE, wx, wy, Math.pow(WHEEL_STEP.toDouble(), event.getAxisValue(MotionEvent.AXIS_VSCROLL).toDouble()).toFloat()))
+            return true
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
+    private fun addTouch(event: MotionEvent) {
+        val wx = (event.x - offsetX) / scale
+        val wy = (event.y - offsetY) / scale
+        touches.add(TouchEvent(event.actionMasked, wx, wy))
     }
 
     // GL 스레드에서 호출되는 렌더러
@@ -128,7 +172,9 @@ class GameView @JvmOverloads constructor(
             while (true) {
                 val t = touches.poll() ?: break
                 // 전환 중에는 터치를 무시한다. (버튼 중복 클릭 방지)
-                if (fadeDir == 0) s?.onTouch(t.action, t.x, t.y)
+                if (fadeDir == 0) {
+                    if (t.pinch > 0f) s?.onPinch(t.pinch, t.x, t.y) else s?.onTouch(t.action, t.x, t.y)
+                }
             }
             s?.update(dt)
             updateTransition(dt)
