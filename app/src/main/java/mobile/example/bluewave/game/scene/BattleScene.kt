@@ -58,6 +58,12 @@ class BattleScene(
     private val enemyCastle = Assets.bitmap(R.drawable.enemy_castle)
 
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    // 정예 폐그물의 그물 8컷: 던지기 / 펼쳐짐 / 덮임 / 정착 / 묶임 A / 묶임 B / 풀림 / 사라짐
+    private val netFx = listOf(
+        R.drawable.effect_net_1, R.drawable.effect_net_2, R.drawable.effect_net_3, R.drawable.effect_net_4,
+        R.drawable.effect_net_5, R.drawable.effect_net_6, R.drawable.effect_net_7, R.drawable.effect_net_8
+    ).map { Assets.bitmap(it) }
+    private val netFxScale = NET_FX_HEIGHT / netFx[4].height   // 묶임 그림의 높이를 기준으로 모든 컷에 같은 배율
     private val lightningFrames = listOf(
         R.drawable.effect_lightning_frame_1, R.drawable.effect_lightning_frame_2,
         R.drawable.effect_lightning_frame_3, R.drawable.effect_lightning_frame_4,
@@ -103,6 +109,9 @@ class BattleScene(
         var target: BattleUnit? = null
         var knockbacks = 0       // 지금까지 밀려난 횟수
         var slowTime = 0f        // 번개에 맞아 느려진 채로 남은 시간
+        var netTime = 0f         // 그물에 묶여 꼼짝 못 하는 남은 시간
+        var netFromX = 0f        // 그물이 날아온 자리 (쓰러진 정예의 x)
+        var netFly = 0f          // 그물이 날아오는 데 걸리는 시간
         var knockTime = -1f      // 밀려나는 중이면 경과 시간 (-1 = 아님)
         var knockFromX = 0f      // 밀려나기 시작한 자리
         var knockDistance = 0f   // 이번에 밀려나는 거리
@@ -384,6 +393,7 @@ class BattleScene(
             u.poseTime += dt
             u.cooldown -= dt
             if (u.slowTime > 0f) u.slowTime -= dt
+            if (u.netTime > 0f) u.netTime -= dt
             u.fadeTime += dt
         }
         for (u in units) if (u.hp > 0 && !u.structure) {
@@ -392,6 +402,7 @@ class BattleScene(
         }
         for (u in units) {   // 쓰러진 적은 조개를 남긴다. (총량까지만 쌓인다)
             if (u.hp <= 0 && u.team == Team.ENEMY && !u.structure) shells = min(shellCapacity.toFloat(), shells + u.shellReward)
+            if (u.hp <= 0 && u.elite) netNearbyAllies(u)
         }
         units.removeAll { it.hp <= 0 && !it.structure }   // 체력이 다한 유닛은 사라진다. (요새는 남는다.)
 
@@ -403,6 +414,18 @@ class BattleScene(
             flash = max(flash, it.flash)
         }
         checkResult()
+    }
+
+    // 정예 적이 쓰러지면 주변 아군이 그물에 묶인다.
+    private fun netNearbyAllies(dead: BattleUnit) {
+        for (o in units) {
+            if (o.team != Team.UNIT || o.structure || o.hp <= 0) continue
+            if (abs(o.x - dead.x) <= ELITE_NET_RANGE) {
+                o.netTime = ELITE_NET_SECONDS
+                o.netFromX = dead.x
+                o.netFly = max(NET_FLY_MIN, abs(o.x - dead.x) / NET_FLY_SPEED)
+            }
+        }
     }
 
     // 요새 체력이 다하면 전투가 끝난다. 승리하면 보상을 한 번만 준다.
@@ -514,6 +537,12 @@ class BattleScene(
             m.update(dt, u.x, bottom, false, u.stepPhase)
             return
         }
+        if (u.netTime > 0f) {   // 그물에 묶이면 공격 동작이 끊기고 제자리에서 꼼짝 못 한다.
+            m.interrupt()
+            u.hitIndex = 0
+            m.update(dt, u.x, bottom, false, u.stepPhase)
+            return
+        }
         if (m.attacking) {   // 시작한 공격은 끝까지 진행한다.
             m.update(dt, u.x, bottom, false, u.stepPhase)
             return
@@ -545,6 +574,11 @@ class BattleScene(
         }
         if (u.knockTime >= 0f) {
             updateKnockback(u, dt)
+            return
+        }
+        if (u.netTime > 0f) {
+            u.hitIndex = 0
+            setPose(u, Pose.IDLE)
             return
         }
         // 공격 동작은 시작하면 끝까지 진행한다.
@@ -685,12 +719,58 @@ class BattleScene(
         val motion = u.motion
         if (motion != null) {
             motion.draw(g)
+            drawNetOn(g, u)
             return
         }
         if (u.elite) drawEliteAura(g, u)
         drawFrame(g, u, frameOf(u, u.pose), 255)
         // 포즈가 바뀐 직후에는 직전 그림을 위에 겹쳐 서서히 지운다. (뚝 끊겨 보이는 것을 막는다)
         if (u.fadeTime < FADE_SECONDS) drawFrame(g, u, u.prevFrame, ((1f - u.fadeTime / FADE_SECONDS) * 255f).toInt())
+        drawNetOn(g, u)
+    }
+
+    // 그물에 묶인 유닛 위에 그물 그림을 겹친다. (그물코는 투명해서 유닛이 비쳐 보인다.)
+    //   날아가기(1) -> 펼쳐짐(2) -> 덮임(3) -> 정착(4) -> 묶임(5, 6 번갈아) -> 풀림(7) -> 사라짐(8, 서서히 투명)
+    private fun drawNetOn(g: Gfx, u: BattleUnit) {
+        if (u.netTime <= 0f) return
+        val age = ELITE_NET_SECONDS - u.netTime   // 그물이 걸린 뒤 흐른 시간
+        val fly = u.netFly
+        val ground = GROUND_Y + 20f
+        val top = ground - ALLY_HEIGHT * 1.05f    // 펼쳐진 그물이 유닛 위에 걸리는 높이
+        var cx = u.x
+        var y = ground      // 그림의 아래(바닥) 또는 가운데(공중) 높이
+        var floating = false
+        var flip = false
+        var alpha = 255
+        val index: Int
+        if (age < fly) {   // 정예가 쓰러진 자리에서 날아온다. (오른쪽에서 왼쪽으로)
+            val p = age / fly
+            cx = u.netFromX + (u.x - u.netFromX) * p
+            y = ground - NET_HEIGHT * 0.5f + (top - (ground - NET_HEIGHT * 0.5f)) * p - sin(p * PI.toFloat()) * 40f
+            floating = true
+            flip = true
+            index = 0
+        } else {
+            val t = age - fly
+            when {
+                u.netTime <= NET_FADE_SECONDS -> { index = 7; alpha = (u.netTime / NET_FADE_SECONDS * 255f).toInt() }
+                u.netTime <= NET_BREAK_SECONDS -> index = 6
+                t < NET_SPREAD_SECONDS -> { index = 1; y = top; floating = true }
+                t < NET_SPREAD_SECONDS + NET_COVER_SECONDS -> index = 2
+                t < NET_SPREAD_SECONDS + NET_COVER_SECONDS + NET_SETTLE_SECONDS -> index = 3
+                else -> index = 4 + ((t / NET_STRUGGLE_SECONDS).toInt() and 1)   // 묶임 5, 6 번갈아 (갇힌 유닛이 버둥대는 느낌)
+            }
+        }
+        val bmp = netFx[index]
+        val w = bmp.width * netFxScale
+        val h = bmp.height * netFxScale
+        dst.set(cx - w / 2f, if (floating) y - h / 2f else y - h, cx + w / 2f, if (floating) y + h / 2f else y)
+        bitmapPaint.alpha = alpha
+        g.save()
+        if (flip) g.scale(-1f, 1f, cx, 0f)
+        g.bitmap(netFx[index], null, dst, bitmapPaint)
+        g.restore()
+        bitmapPaint.alpha = 255
     }
 
     // 정예 적의 보라색 오라: 몸 뒤에서 숨 쉬듯 일렁이는 빛 두 겹과 위로 올라가는 불씨
@@ -1248,6 +1328,17 @@ class BattleScene(
 
         const val NET_HEIGHT = 150f
         const val NET_STOP_GAP = 60f        // 아군 요새 오른쪽에서 이만큼 떨어져 멈춤
+        const val ELITE_NET_RANGE = 380f    // 정예 폐그물이 쓰러질 때 그물이 날아가는 범위 (가운데 기준 좌우)
+        const val ELITE_NET_SECONDS = 4f    // 그물에 묶여 꼼짝 못 하는 시간 (날아오는 시간부터 센다)
+        const val NET_FX_HEIGHT = 190f      // 묶임 그물(돔)의 높이
+        const val NET_FLY_SPEED = 1500f     // 그물이 날아가는 속도
+        const val NET_FLY_MIN = 0.12f
+        const val NET_SPREAD_SECONDS = 0.12f   // 펼쳐짐 / 덮임 / 정착 컷의 시간
+        const val NET_COVER_SECONDS = 0.12f
+        const val NET_SETTLE_SECONDS = 0.1f
+        const val NET_STRUGGLE_SECONDS = 0.28f // 묶임 A/B가 바뀌는 간격
+        const val NET_BREAK_SECONDS = 0.45f    // 남은 시간이 이 아래면 풀리는 컷(7)
+        const val NET_FADE_SECONDS = 0.22f     // 남은 시간이 이 아래면 사라지는 컷(8)
 
         const val GROUND_Y = 730f        // 바닥 높이
         const val TOWER_HEIGHT = 310f    // 요새를 그리는 높이
