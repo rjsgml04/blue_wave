@@ -432,6 +432,7 @@ class BattleScene(
     private fun checkResult() {
         if (units.first { it.structure && it.team == Team.ENEMY }.hp <= 0) {
             result = Result.WIN
+            PlayerData.markCleared(info.id)
             PlayerData.add(Currency.PEARL, info.rewardPearl)
             PlayerData.add(Currency.CORAL, info.rewardCoral)
         } else if (units.first { it.structure && it.team == Team.UNIT }.hp <= 0) {

@@ -28,7 +28,8 @@ class StageInfo(
     val enemyCastleHp: Int,            // 적 성 체력
     val spawns: List<EnemySpawn>,      // 적 등장 규칙
     val rewardPearl: Int,              // 승리 보상: 진주(뽑기 재화)
-    val rewardCoral: Int               // 승리 보상: 산호(강화 재화)
+    val rewardCoral: Int,              // 승리 보상: 산호(강화 재화)
+    val requires: String? = null       // 먼저 클리어해야 하는 스테이지 id (없으면 처음부터 열려 있다)
 ) {
     // 팝업 제목. 예: "스테이지 1-1 : 첫 출동"
     val title: String get() = "스테이지 $id : $subtitle"
@@ -38,7 +39,7 @@ class StageInfo(
         .map { EnemyPreview(it.name, it.frames.getValue(Pose.IDLE).first()) }
 }
 
-// 스테이지 목록. 지금은 1-1만 있다.
+// 스테이지 목록. 지금은 1-1, 1-2가 있다.
 object Stages {
     // 1-1: 폐그물만 나온다. 시작하자마자 한 마리, 이후 30초마다 한 마리.
     val stage1_1 = StageInfo(
@@ -51,4 +52,26 @@ object Stages {
         rewardPearl = 100,
         rewardCoral = 50
     )
+
+    // 1-2: 폐그물과 비닐 해파리가 번갈아 나오고, 중간에 정예 폐그물이 한 번씩 낀다. 1-1을 클리어해야 열린다.
+    val stage1_2 = StageInfo(
+        id = "1-2",
+        subtitle = "비닐 해파리의 습격",
+        hint = "정예 폐그물이 쓰러지면 주변 아군이 그물에 묶인다!",
+        battleBackground = R.drawable.background_battle_stage_1,
+        enemyCastleHp = 800,
+        spawns = listOf(
+            EnemySpawn(Enemies.netBall, firstDelay = 0f, interval = 25f),
+            EnemySpawn(Enemies.vinylJelly, firstDelay = 10f, interval = 20f),
+            EnemySpawn(Enemies.eliteNetBall, firstDelay = 45f, interval = 60f)
+        ),
+        rewardPearl = 150,
+        rewardCoral = 80,
+        requires = "1-1"
+    )
+
+    // 스테이지 선택 화면이 id로 찾는다.
+    val all = listOf(stage1_1, stage1_2)
+
+    fun byId(id: String): StageInfo? = all.firstOrNull { it.id == id }
 }

@@ -4,8 +4,12 @@ import mobile.example.bluewave.game.core.Gfx
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Typeface
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
+import mobile.example.bluewave.game.data.PlayerData
 import mobile.example.bluewave.R
 import mobile.example.bluewave.game.core.Assets
 import mobile.example.bluewave.game.core.Scene
@@ -18,7 +22,7 @@ import mobile.example.bluewave.game.component.PressArea
 import mobile.example.bluewave.game.component.StagePopup
 
 // 스테이지 선택 화면. 배경 3장(얕은 바다 / 조금 깊은 바다 / 심해)을 prev/next로 넘겨 본다.
-// 스테이지 블록을 누르면 StagePopup이 뜨고, "전투 시작"에서 onStartBattle(info)를 부른다. (현재 1-1만 선택 가능)
+// 스테이지 블록을 누르면 StagePopup이 뜨고, "전투 시작"에서 onStartBattle(info)를 부른다. (1-1, 1-2 선택 가능. 선행 스테이지를 클리어하지 않았으면 잠금 알림이 뜬다.)
 class StageSelectScene(
     private val onBack: () -> Unit,
     private val onStartBattle: (StageInfo) -> Unit,
@@ -54,8 +58,44 @@ class StageSelectScene(
         dx * dx + dy * dy <= 1f
     }
 
+    // 1-2 블록 터치 영역
+    private val block12 = PressArea { x, y ->
+        val dx = (x - BLOCK12_X) / BLOCK12_RX
+        val dy = (y - BLOCK12_Y) / BLOCK12_RY
+        dx * dx + dy * dy <= 1f
+    }
+
     // 열려 있는 팝업 (없으면 null)
     private var popup: StagePopup? = null
+
+    // 잠긴 스테이지를 눌렀을 때 위에 잠깐 뜨는 알림
+    private var noticeTime = 0f           // 남은 시간 (0 = 안 보임)
+    private var noticeStage = ""          // 먼저 클리어해야 하는 스테이지 id
+    private val noticeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(225, 18, 40, 70) }
+    private val noticeLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(255, 214, 120)
+        style = Paint.Style.STROKE
+        strokeWidth = 4f
+    }
+    private val lockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 214, 120) }
+    private val lockHolePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(18, 40, 70) }
+    private val lockShacklePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(255, 214, 120)
+        style = Paint.Style.STROKE
+        strokeWidth = 9f
+    }
+    private val noticeTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(255, 214, 120)
+        textSize = 40f
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.LEFT
+    }
+    private val noticeBodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 32f
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.LEFT
+    }
 
     init {
         updateNavVisibility()
@@ -67,6 +107,17 @@ class StageSelectScene(
             onStart = { onStartBattle(info) },
             onClose = { popup = null }
         )
+    }
+
+    // 선행 스테이지를 클리어하지 않았으면 팝업 대신 알림을 띄운다.
+    private fun tryOpen(info: StageInfo) {
+        val need = info.requires
+        if (need != null && !PlayerData.isCleared(need)) {
+            noticeStage = need
+            noticeTime = NOTICE_SECONDS
+        } else {
+            openPopup(info)
+        }
     }
 
     private fun movePage(delta: Int) {
@@ -84,6 +135,41 @@ class StageSelectScene(
         pos += (page - pos) * min(1f, dt * 10f)
         if (abs(page - pos) < 0.001f) pos = page.toFloat()
         popup?.update(dt)
+        if (noticeTime > 0f) noticeTime = max(0f, noticeTime - dt)
+    }
+
+    // 잠금 알림: 자물쇠 + 두 줄 문구. 뜰 때 좌우로 살짝 떨리고, 끝에서 서서히 사라진다.
+    private fun drawNotice(g: Gfx) {
+        if (noticeTime <= 0f) return
+        val t = NOTICE_SECONDS - noticeTime
+        val alpha = min(1f, t / 0.12f) * min(1f, noticeTime / 0.4f)
+        val shake = sin(t * 55f) * 12f * max(0f, 1f - t / 0.35f)
+        val w = 820f
+        val h = 128f
+        val l = (WORLD_WIDTH - w) / 2f + shake
+        val top = 70f
+        dst.set(l, top, l + w, top + h)
+        noticeBgPaint.alpha = (225 * alpha).toInt()
+        noticeLinePaint.alpha = (255 * alpha).toInt()
+        g.roundRect(dst, 28f, noticeBgPaint)
+        g.roundRect(dst, 28f, noticeLinePaint)
+
+        // 자물쇠
+        val lx = l + 74f
+        val ly = top + h / 2f
+        lockPaint.alpha = (255 * alpha).toInt()
+        lockHolePaint.alpha = (255 * alpha).toInt()
+        lockShacklePaint.alpha = (255 * alpha).toInt()
+        dst.set(lx - 22f, ly - 38f, lx + 22f, ly + 6f)
+        g.arc(dst, 180f, 180f, lockShacklePaint)
+        g.roundRect(lx - 32f, ly - 8f, lx + 32f, ly + 38f, 9f, lockPaint)
+        g.circle(lx, ly + 11f, 6f, lockHolePaint)
+        g.rect(lx - 2.5f, ly + 12f, lx + 2.5f, ly + 26f, lockHolePaint)
+
+        noticeTitlePaint.alpha = (255 * alpha).toInt()
+        noticeBodyPaint.alpha = (255 * alpha).toInt()
+        g.text("아직 잠겨 있는 바다예요", l + 140f, top + 52f, noticeTitlePaint)
+        g.text("스테이지 $noticeStage 클리어 후에 입장할 수 있어요!", l + 140f, top + 98f, noticeBodyPaint)
     }
 
     override fun draw(g: Gfx) {
@@ -106,6 +192,7 @@ class StageSelectScene(
             )
         }
 
+        drawNotice(g)
         popup?.draw(g)  // 맨 위에
     }
 
@@ -119,9 +206,10 @@ class StageSelectScene(
         prev.onTouch(action, x, y)
         next.onTouch(action, x, y)
 
-        // 페이지가 멈춘 첫 페이지에서만 1-1 블록을 누를 수 있다.
-        if (page == 0 && pos == 0f && block11.onTouch(action, x, y)) {
-            openPopup(Stages.stage1_1)
+        // 페이지가 멈춘 첫 페이지에서만 블록을 누를 수 있다. 아직 클리어하지 않은 스테이지는 알림만 뜬다.
+        if (page == 0 && pos == 0f) {
+            if (block11.onTouch(action, x, y)) tryOpen(Stages.stage1_1)
+            if (block12.onTouch(action, x, y)) tryOpen(Stages.stage1_2)
         }
     }
 
@@ -135,5 +223,13 @@ class StageSelectScene(
         const val BLOCK11_Y = 294f
         const val BLOCK11_RX = 150f
         const val BLOCK11_RY = 88f
+
+        // 1-2 블록
+        const val BLOCK12_X = 655f
+        const val BLOCK12_Y = 558f
+        const val BLOCK12_RX = 150f
+        const val BLOCK12_RY = 88f
+
+        const val NOTICE_SECONDS = 2.4f
     }
 }

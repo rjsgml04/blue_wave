@@ -78,6 +78,14 @@ object PlayerData {
         return true
     }
 
+    // ───────── 스테이지 클리어 ─────────
+
+    fun isCleared(stageId: String): Boolean = prefs.getBoolean("cleared_$stageId", false)
+
+    fun markCleared(stageId: String) {
+        prefs.edit().putBoolean("cleared_$stageId", true).apply()
+    }
+
     // ───────── 수호자 레벨 ─────────
 
     fun levelOf(id: String): Int = prefs.getInt("level_$id", 1)
