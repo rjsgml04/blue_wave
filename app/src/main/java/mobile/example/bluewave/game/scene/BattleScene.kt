@@ -91,7 +91,9 @@ class BattleScene(
         var x: Float,
         val structure: Boolean = false,
         val halfWidth: Float = 0f,   // 요새의 가로 반폭 (사거리를 가장자리 기준으로 재기 위함)
-        val shellReward: Int = 0     // 쓰러졌을 때 아군이 얻는 조개 (적만)
+        val shellReward: Int = 0,    // 쓰러졌을 때 아군이 얻는 조개 (적만)
+        val elite: Boolean = false,  // 정예 적 (보라색 오라)
+        val drawHeight: Float = NET_HEIGHT   // 적 그림을 그리는 높이
     ) {
         var hp = stats.maxHp
         var pose = Pose.MOVE
@@ -269,7 +271,7 @@ class BattleScene(
 
     private fun spawnEnemy(s: EnemySpawn) {
         val e = s.enemy
-        units.add(BattleUnit(Team.ENEMY, e.id, e.frames, emptyMap(), e.stats.scaled(s.statScale), enemyRect.left, shellReward = e.shellReward))
+        units.add(BattleUnit(Team.ENEMY, e.id, e.frames, emptyMap(), e.stats.scaled(s.statScale), enemyRect.left, shellReward = e.shellReward, elite = e.elite, drawHeight = e.drawHeight))
     }
 
     // 조개 충전과 소환 쿨타임. 쿨타임이 끝나는 순간 칸이 한 번 반짝인다.
@@ -430,10 +432,19 @@ class BattleScene(
     }
 
     // 현재 그림. 대기는 첫 그림이 기본이고 둘째 그림은 눈 깜빡임에만 쓴다.
+    // 공격 동작(준비/공격/회복)에 그림이 여러 장이면 동작 시간에 맞춰 차례로 넘긴다.
     private fun frameOf(u: BattleUnit, pose: Pose): Int {
         val frames = u.frames.getValue(pose)
         if (pose == Pose.IDLE && frames.size > 1) {
             return if (u.age % BLINK_PERIOD < BLINK_SECONDS) frames[1] else frames[0]
+        }
+        if (frames.size > 1 && (pose == Pose.WINDUP || pose == Pose.ATTACK || pose == Pose.RECOVER)) {
+            val seconds = when (pose) {
+                Pose.WINDUP -> WINDUP_SECONDS
+                Pose.ATTACK -> ATTACK_SECONDS
+                else -> RECOVER_SECONDS
+            }
+            return frames[min(frames.size - 1, (u.poseTime / seconds * frames.size).toInt())]
         }
         return frames[(u.age * (if (pose == Pose.MOVE) MOVE_FPS else IDLE_FPS)).toInt() % frames.size]
     }
@@ -676,16 +687,32 @@ class BattleScene(
             motion.draw(g)
             return
         }
+        if (u.elite) drawEliteAura(g, u)
         drawFrame(g, u, frameOf(u, u.pose), 255)
         // 포즈가 바뀐 직후에는 직전 그림을 위에 겹쳐 서서히 지운다. (뚝 끊겨 보이는 것을 막는다)
         if (u.fadeTime < FADE_SECONDS) drawFrame(g, u, u.prevFrame, ((1f - u.fadeTime / FADE_SECONDS) * 255f).toInt())
+    }
+
+    // 정예 적의 보라색 오라: 몸 뒤에서 숨 쉬듯 일렁이는 빛 두 겹과 위로 올라가는 불씨
+    private fun drawEliteAura(g: Gfx, u: BattleUnit) {
+        val cx = u.x + u.dir * u.lookX
+        val cy = GROUND_Y + 30f - NET_HEIGHT * 0.5f
+        val pulse = 0.5f + 0.5f * sin(u.age * 2f * PI.toFloat() / 1.4f)
+        g.glow(cx, cy, NET_HEIGHT * (0.95f + 0.12f * pulse), Color.argb(110, 150, 60, 230))
+        g.glow(cx, cy, NET_HEIGHT * (0.55f + 0.08f * pulse), Color.argb(130, 205, 130, 255))
+        for (i in 0 until 5) {
+            val t = (u.age * 0.5f + i * 0.2f) % 1f   // 0 = 발치, 1 = 머리 위
+            val px = cx + sin(u.age * 2f + i * 1.7f) * NET_HEIGHT * 0.3f
+            val py = GROUND_Y + 30f - t * NET_HEIGHT * 1.2f
+            g.glow(px, py, 9f, Color.argb(((1f - t) * 200f).toInt(), 220, 160, 255))
+        }
     }
 
     private fun drawFrame(g: Gfx, u: BattleUnit, frame: Int, alpha: Int) {
         val bmp = Assets.bitmap(frame)
         // 배율은 걷기 그림 높이 기준으로 모든 포즈에 똑같이 쓴다. (그림마다 크기가 다르다)
         val ref = Assets.bitmap(u.frames.getValue(Pose.MOVE).first())
-        val height = if (u.team == Team.UNIT) ALLY_HEIGHT else NET_HEIGHT
+        val height = if (u.team == Team.UNIT) ALLY_HEIGHT else u.drawHeight
         val bottom = GROUND_Y + if (u.team == Team.UNIT) 20f else 30f
         val s = height / ref.height
         val ax = u.anchors[frame] ?: (bmp.width / 2f)

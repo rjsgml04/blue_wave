@@ -54,7 +54,9 @@ class EnemyData(
     val name: String,
     val frames: Map<Pose, List<Int>>,
     val stats: UnitStats,
-    val shellReward: Int   // 쓰러뜨렸을 때 얻는 조개
+    val shellReward: Int,  // 쓰러뜨렸을 때 얻는 조개
+    val elite: Boolean = false,  // 정예 적이면 뒤에 보라색 오라가 깔린다.
+    val drawHeight: Float = 150f // 전투 화면에서 그림(캔버스)을 그리는 높이
 )
 
 object Characters {
@@ -113,5 +115,38 @@ object Enemies {
         shellReward = 300
     )
 
-    val all = listOf(netBall)
+    // 정예 폐그물: 일반 폐그물과 다른 개체. 그림은 같고 능력치(임시값)와 보라색 오라가 다르다.
+    val eliteNetBall = EnemyData(
+        id = "elite_net_ball",
+        name = "정예 폐그물",
+        frames = netBall.frames,
+        stats = UnitStats(maxHp = 180, attack = 16, range = 120f, speed = 60f, attackInterval = 1.5f, knockbackHpRatio = 0.5f),
+        shellReward = 600,
+        elite = true
+    )
+
+    // 비닐 해파리: 몸을 오므렸다 펴며 떠다니고, 촉수에 힘을 모았다가 번개 촉수로 내리친다.
+    // 공격 그림(WINDUP/RECOVER의 여러 장)은 동작 시간에 맞춰 차례로 넘어간다. (BattleScene.frameOf)
+    val vinylJelly = EnemyData(
+        id = "vinyl_jelly",
+        name = "비닐 해파리",
+        frames = mapOf(
+            Pose.IDLE to listOf(R.drawable.enemy_vinyl_jelly_frame_1),
+            // 이동: 힘을 뺀 몸 -> 오므리기 -> 전진 -> 유영
+            Pose.MOVE to listOf(
+                R.drawable.enemy_vinyl_jelly_frame_1, R.drawable.enemy_vinyl_jelly_frame_2,
+                R.drawable.enemy_vinyl_jelly_frame_3, R.drawable.enemy_vinyl_jelly_frame_3,
+                R.drawable.enemy_vinyl_jelly_frame_4, R.drawable.enemy_vinyl_jelly_frame_4,
+                R.drawable.enemy_vinyl_jelly_frame_4
+            ),
+            Pose.WINDUP to listOf(R.drawable.enemy_vinyl_jelly_frame_5, R.drawable.enemy_vinyl_jelly_frame_6, R.drawable.enemy_vinyl_jelly_frame_6),
+            Pose.ATTACK to listOf(R.drawable.enemy_vinyl_jelly_frame_7),     // 번개 촉수
+            Pose.RECOVER to listOf(R.drawable.enemy_vinyl_jelly_frame_8, R.drawable.enemy_vinyl_jelly_frame_1)
+        ),
+        stats = UnitStats(maxHp = 90, attack = 12, range = 150f, speed = 50f, attackInterval = 2f, knockbackHpRatio = 0.5f),
+        shellReward = 400,
+        drawHeight = 190f
+    )
+
+    val all = listOf(netBall, eliteNetBall, vinylJelly)
 }
