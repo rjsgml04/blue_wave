@@ -92,7 +92,7 @@ class BattleScene(
     // 아군/적/요새가 모두 BattleUnit이고 units에 담긴다. 반대 진영 중 가장 가까운 것을 공격한다.
     // 요새(structure)는 공격 대상이 되지만 움직이거나 공격하지 않고 넉백도 없다.
     // 포즈: MOVE(걷기) / IDLE(대기) / WINDUP(준비) -> ATTACK(피해) -> RECOVER(회복) -> IDLE
-    // 넉백: 체력이 knockbackHpRatio만큼 깎일 때마다 공격이 끊기고 뒤로 밀려난다.
+    // 넉백: 창기사의 마지막 타와 성 파도 공격에만 있다. 밀려나는 동안 공격이 끊기고 뒤로 밀려난다.
     private class BattleUnit(
         val team: Team,
         val id: String,
@@ -112,7 +112,6 @@ class BattleScene(
         var age = 0f             // 생성된 뒤 흐른 시간
         var cooldown = 0f        // 다음 공격까지 남은 시간
         var target: BattleUnit? = null
-        var knockbacks = 0       // 지금까지 밀려난 횟수
         var slowTime = 0f        // 번개에 맞아 느려진 채로 남은 시간
         var bubbleSlowTime = 0f  // 물방울에 맞아 느려진 채로 남은 시간 (이동과 공격이 절반 속도)
         var netTime = 0f         // 그물에 묶여 꼼짝 못 하는 남은 시간
@@ -633,16 +632,9 @@ class BattleScene(
     // 두 유닛 사이의 거리 (요새는 가장자리 기준)
     private fun gap(a: BattleUnit, b: BattleUnit): Float = max(0f, abs(a.x - b.x) - a.halfWidth - b.halfWidth)
 
-    // 피해를 주고, 체력이 넉백 기준만큼 더 깎였으면 밀어낸다.
+    // 피해를 준다. (맞아서 밀려나지는 않는다. 밀치기는 창기사의 마지막 타와 성 파도 공격만 한다.)
     private fun hit(t: BattleUnit, damage: Int) {
         t.hp -= damage
-        val ratio = t.stats.knockbackHpRatio
-        if (t.structure || ratio <= 0f || t.hp <= 0) return
-        val steps = ((t.stats.maxHp - t.hp) / (t.stats.maxHp * ratio)).toInt()
-        if (steps > t.knockbacks) {
-            t.knockbacks = steps
-            startKnockback(t, KNOCKBACK_DISTANCE)
-        }
     }
 
     // 대상을 distance만큼 밀어내고 하던 공격을 끊는다. (이미 밀리는 중이면 더 먼 거리를 따른다)
@@ -1482,7 +1474,6 @@ class BattleScene(
         const val BLINK_PERIOD = 3.2f
         const val BLINK_SECONDS = 0.14f
 
-        const val KNOCKBACK_DISTANCE = 120f // 한 번 밀려나는 거리
         const val KNOCKBACK_SECONDS = 0.3f  // 밀려나는 데 걸리는 시간
 
         const val FLASH_SECONDS = 0.5f      // 소환 쿨타임이 끝났을 때 칸이 반짝이는 시간
