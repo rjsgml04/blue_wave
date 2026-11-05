@@ -114,6 +114,7 @@ class BattleScene(
         var target: BattleUnit? = null
         var slowTime = 0f        // 번개에 맞아 느려진 채로 남은 시간
         var bubbleSlowTime = 0f  // 물방울에 맞아 느려진 채로 남은 시간 (이동과 공격이 절반 속도)
+        var lastHitBy: String? = null   // 마지막으로 이 유닛을 때린 아군 수호자 (처치 기록용, 성 공격이면 null)
         var netTime = 0f         // 그물에 묶여 꼼짝 못 하는 남은 시간
         var netFromX = 0f        // 그물이 날아온 자리 (쓰러진 정예의 x)
         var netFly = 0f          // 그물이 날아오는 데 걸리는 시간
@@ -141,7 +142,8 @@ class BattleScene(
         var target: BattleUnit?,
         val damage: Int,
         val spread: Float,        // 처음 위아래로 퍼지는 정도 (날아갈수록 대상 쪽으로 모인다.)
-        val maxRadius: Float
+        val maxRadius: Float,
+        val ownerId: String       // 쏜 수호자 (기여도 기록용)
     ) {
         var r = BUBBLE_START_R
         var life = 0f
@@ -156,6 +158,13 @@ class BattleScene(
     // 이번 전투를 처음 클리어하면 구출되는 수호자 (결과 팝업에 알린다.)
     private val rescued = if (!PlayerData.isCleared(info.id)) Characters.rescuedBy(info.id) else emptyList()
 
+    // 기여도 기록: 이번 판에 소환한 수호자 종류별 (딜량 = 준 피해, 처치 = 정화량, 받은 피해 = 보호량)
+    private class Stat(val data: CharacterData) {
+        var dealt = 0
+        var kills = 0
+        var taken = 0
+    }
+    private val contrib = LinkedHashMap<String, Stat>()
     private var shake = 0f
     private var flash = 0f
     private var time = 0f
@@ -330,6 +339,7 @@ class BattleScene(
             if (boltTargets.isNotEmpty() && castleBlast >= LIGHTNING_HIT_TIME) {
                 for (u in boltTargets) {
                     if (u.hp <= 0) continue
+                    u.lastHitBy = null   // 성 공격으로 잡으면 어느 수호자의 처치도 아니다.
                     hit(u, castleAttack * LIGHTNING_DAMAGE_MUL)
                     if (u.hp > 0) u.slowTime = PlayerData.lightningSlowSeconds()   // 살아남은 적은 잠깐 거의 멈춘다.
                 }
@@ -390,6 +400,7 @@ class BattleScene(
             if (boltXs.isEmpty()) boltXs.add(allyRect.right + castleRange * 0.6f)   // 맞을 적이 없어도 한 줄기는 내리친다.
         } else {
             for (u in inRange) {
+                u.lastHitBy = null
                 hit(u, castleAttack)
                 startKnockback(u, CASTLE_PUSH)
             }
@@ -399,6 +410,7 @@ class BattleScene(
     private fun summon(c: CharacterData) {
         // 수호자 레벨만큼 체력/공격이 강해진다.
         val u = BattleUnit(Team.UNIT, c.id, c.frames, c.anchorX, c.stats.scaled(PlayerData.characterScale(c.id)), allyRect.right)
+        contrib.getOrPut(c.id) { Stat(c) }
         val motion = makeMotion(c, u)
         if (motion != null) {
             u.pose = Pose.IDLE   // 포즈는 쓰지 않는다. (몸 쏠림은 넉백에만 더해진다.)
@@ -443,7 +455,7 @@ class BattleScene(
     private fun shootBubble(u: BattleUnit, index: Int, mx: Float, my: Float) {
         val spread = (index - 1) * BUBBLE_SPREAD
         val max = BUBBLE_MAX_R[index.coerceIn(0, BUBBLE_MAX_R.lastIndex)]
-        bubbles.add(Bubble(mx, my, u.target, u.stats.attack, spread, max))
+        bubbles.add(Bubble(mx, my, u.target, u.stats.attack, spread, max, u.id))
     }
 
     private fun updateBubbles(dt: Float) {
@@ -465,7 +477,7 @@ class BattleScene(
             b.y = b.baseY + b.spread * exp(-b.life * 3.2f) + sin(b.life * 9f + b.spread) * 3f
             b.x += BUBBLE_SPEED * dt
             if (b.x >= t.x - reach) {   // 닿았다: 피해를 주고, 일정 확률로 슬로우를 건다.
-                hit(t, b.damage)
+                dealHit(b.ownerId, Team.UNIT, t, b.damage)
                 if (kotlin.random.Random.nextFloat() < BUBBLE_SLOW_CHANCE) t.bubbleSlowTime = BUBBLE_SLOW_SECONDS
                 bubbleFx.ring(b.x, b.y)
                 bubbleFx.puff(b.x, b.y, 5, -1f)
@@ -556,7 +568,10 @@ class BattleScene(
             updateLook(u, dt)
         }
         for (u in units) {   // 쓰러진 적은 조개를 남긴다. (총량까지만 쌓인다)
-            if (u.hp <= 0 && u.team == Team.ENEMY && !u.structure) shells = min(shellCapacity.toFloat(), shells + u.shellReward)
+            if (u.hp <= 0 && u.team == Team.ENEMY && !u.structure) {
+                shells = min(shellCapacity.toFloat(), shells + u.shellReward)
+                u.lastHitBy?.let { contrib[it]?.let { s -> s.kills++ } }   // 마지막으로 때린 수호자가 처치
+            }
             if (u.hp <= 0 && u.elite) netNearbyAllies(u)
         }
         units.removeAll { it.hp <= 0 && !it.structure }   // 체력이 다한 유닛은 사라진다. (요새는 남는다.)
@@ -632,6 +647,19 @@ class BattleScene(
     // 두 유닛 사이의 거리 (요새는 가장자리 기준)
     private fun gap(a: BattleUnit, b: BattleUnit): Float = max(0f, abs(a.x - b.x) - a.halfWidth - b.halfWidth)
 
+    // 피해를 주고 기록한다. 아군이 때리면 딜량(그리고 마지막 타격자), 적이 아군을 때리면 맞은 쪽의 보호량.
+    // 실제로 깎인 양만 센다. (남은 체력보다 큰 피해는 남은 체력까지만)
+    private fun dealHit(ownerId: String, ownerTeam: Team, t: BattleUnit, damage: Int) {
+        val real = damage.coerceIn(0, max(0, t.hp))
+        hit(t, damage)
+        if (ownerTeam == Team.UNIT) {
+            contrib[ownerId]?.let { it.dealt += real }
+            if (t.team == Team.ENEMY && !t.structure) t.lastHitBy = ownerId
+        } else if (t.team == Team.UNIT && !t.structure) {
+            contrib[t.id]?.let { it.taken += real }
+        }
+    }
+
     // 피해를 준다. (맞아서 밀려나지는 않는다. 밀치기는 창기사의 마지막 타와 성 파도 공격만 한다.)
     private fun hit(t: BattleUnit, damage: Int) {
         t.hp -= damage
@@ -652,7 +680,7 @@ class BattleScene(
         u.hitIndex++
         val t = u.target
         if (t == null || t.hp <= 0 || gap(u, t) > u.stats.range * HIT_MARGIN) return
-        hit(t, u.stats.attack)
+        dealHit(u.id, u.team, t, u.stats.attack)
         if (u.hitIndex >= u.stats.attackHits && u.stats.lastHitPush > 0f && !t.structure && t.hp > 0 &&
             Math.random() < u.stats.lastHitPushChance
         ) {
