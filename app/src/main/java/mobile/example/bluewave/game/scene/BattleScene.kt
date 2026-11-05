@@ -25,8 +25,13 @@ import mobile.example.bluewave.game.data.Pose
 import mobile.example.bluewave.game.data.Team
 import mobile.example.bluewave.game.data.UnitStats
 import mobile.example.bluewave.game.data.StageInfo
+import mobile.example.bluewave.game.effect.FishMotion
 import mobile.example.bluewave.game.effect.KnightFx
+import mobile.example.bluewave.game.effect.MermaidMotion
+import mobile.example.bluewave.game.effect.SeaFx
 import mobile.example.bluewave.game.effect.SpearKnightMotion
+import mobile.example.bluewave.game.effect.TigerMotion
+import mobile.example.bluewave.game.effect.UnitMotion
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -109,6 +114,7 @@ class BattleScene(
         var target: BattleUnit? = null
         var knockbacks = 0       // 지금까지 밀려난 횟수
         var slowTime = 0f        // 번개에 맞아 느려진 채로 남은 시간
+        var bubbleSlowTime = 0f  // 물방울에 맞아 느려진 채로 남은 시간 (이동과 공격이 절반 속도)
         var netTime = 0f         // 그물에 묶여 꼼짝 못 하는 남은 시간
         var netFromX = 0f        // 그물이 날아온 자리 (쓰러진 정예의 x)
         var netFly = 0f          // 그물이 날아오는 데 걸리는 시간
@@ -117,7 +123,7 @@ class BattleScene(
         var knockDistance = 0f   // 이번에 밀려나는 거리
         var hitIndex = 0         // 이번 공격에서 낸 타수
         var stepPhase = 0f       // 걸음 진행도 (걸은 거리에 비례, 1 = 한 걸음)
-        var motion: SpearKnightMotion? = null   // 창기사는 포즈 대신 이 모션이 동작과 이펙트를 맡는다.
+        var motion: UnitMotion? = null   // 모션이 있는 유닛(창기사, 물고기, 워 타이거, 인어)은 포즈 대신 이 모션이 동작과 이펙트를 맡는다.
 
         // 포즈 전환을 부드럽게 잇는 값
         var prevFrame = 0        // 직전 포즈의 마지막 그림 (새 그림 위에 서서히 지우며 겹친다)
@@ -130,6 +136,27 @@ class BattleScene(
     // 창기사 이펙트 입자와, 찌르는 순간의 화면 흔들림/번쩍임 (데모 픽셀 / 0~0.16)
     private val knightScale = SpearKnightMotion.scaleFor(ALLY_HEIGHT)
     private val knightFx = KnightFx(knightScale)
+    // 물방울 물고기가 쏘는 물방울. 대상을 향해 날아가 닿으면 피해를 주고, 일정 확률로 대상을 느리게 만든다.
+    private class Bubble(
+        var x: Float, var y: Float,
+        var target: BattleUnit?,
+        val damage: Int,
+        val spread: Float,        // 처음 위아래로 퍼지는 정도 (날아갈수록 대상 쪽으로 모인다.)
+        val maxRadius: Float
+    ) {
+        var r = BUBBLE_START_R
+        var life = 0f
+        var baseY = y
+        var dead = false
+    }
+    private val bubbles = ArrayList<Bubble>()
+    private val bubbleFx = SeaFx(0.3f)
+    private val bubbleFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bubbleStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    // 이번 전투를 처음 클리어하면 구출되는 수호자 (결과 팝업에 알린다.)
+    private val rescued = if (!PlayerData.isCleared(info.id)) Characters.rescuedBy(info.id) else emptyList()
+
     private var shake = 0f
     private var flash = 0f
     private var time = 0f
@@ -144,9 +171,9 @@ class BattleScene(
     private val allyCastle = units[0]
     private val enemyCastleUnit = units[1]
 
-    // 소환 칸의 수호자 (null = 빈 칸). 편성 기능 전까지 1번 칸에 창기사를 고정한다.
+    // 소환 칸의 수호자 (null = 빈 칸). 편성 기능 전까지 뽑기로 얻은 수호자를 차례로 채운다.
     private val slotUnits = arrayOfNulls<CharacterData>(SLOT_COLS * SLOT_ROWS).also {
-        it[0] = Characters.all.first { c -> c.id == "spear_knight" }
+        Characters.ownedAll().take(it.size).forEachIndexed { i, c -> it[i] = c }
     }
     private val slotAreas = List(SLOT_COLS * SLOT_ROWS) { i ->
         PressArea { x, y -> !paused && result == null && slotUnits[i] != null && slotRect(i).contains(x, y) }
@@ -194,9 +221,10 @@ class BattleScene(
     // 결과 팝업: 승리/패배와 보상. 결과가 나면 전투는 멈춘다.
     private enum class Result { WIN, LOSE }
     private var result: Result? = null
+    private val resultHeight = RESULT_H + if (rescued.isNotEmpty()) RESCUE_EXTRA_H else 0f
     private val resultPanel = RectF(
-        (WORLD_WIDTH - PANEL_W) / 2f, (WORLD_HEIGHT - RESULT_H) / 2f,
-        (WORLD_WIDTH + PANEL_W) / 2f, (WORLD_HEIGHT + RESULT_H) / 2f
+        (WORLD_WIDTH - PANEL_W) / 2f, (WORLD_HEIGHT - resultHeight) / 2f,
+        (WORLD_WIDTH + PANEL_W) / 2f, (WORLD_HEIGHT + resultHeight) / 2f
     )
     private val resultExit = RectF(
         resultPanel.centerX() - 170f, resultPanel.bottom - 120f, resultPanel.centerX() + 170f, resultPanel.bottom - 40f
@@ -322,7 +350,11 @@ class BattleScene(
         }
     }
 
-    private fun speedOf(u: BattleUnit) = if (u.slowTime > 0f) LIGHTNING_SLOW_SPEED else u.stats.speed
+    private fun speedOf(u: BattleUnit) = when {
+        u.slowTime > 0f -> LIGHTNING_SLOW_SPEED                       // 번개: 거의 멈춘다.
+        u.bubbleSlowTime > 0f -> u.stats.speed * BUBBLE_SLOW_MUL      // 물방울: 절반 속도
+        else -> u.stats.speed
+    }
 
     // 쿨타임이 끝났고 조개가 충분하면 조개를 쓰고 소환한다.
     private fun trySummon(i: Int, c: CharacterData) {
@@ -368,11 +400,132 @@ class BattleScene(
     private fun summon(c: CharacterData) {
         // 수호자 레벨만큼 체력/공격이 강해진다.
         val u = BattleUnit(Team.UNIT, c.id, c.frames, c.anchorX, c.stats.scaled(PlayerData.characterScale(c.id)), allyRect.right)
-        if (c.id == "spear_knight") {
+        val motion = makeMotion(c, u)
+        if (motion != null) {
             u.pose = Pose.IDLE   // 포즈는 쓰지 않는다. (몸 쏠림은 넉백에만 더해진다.)
-            u.motion = SpearKnightMotion(c.frames, u.x, ALLY_HEIGHT, knightFx) { index -> knightHit(u, index) }
+            u.motion = motion
         }
         units.add(u)
+    }
+
+    // 수호자마다 고유한 모션. 피해를 주는 순간에 모션이 콜백을 부른다.
+    private fun makeMotion(c: CharacterData, u: BattleUnit): UnitMotion? = when (c.id) {
+        "spear_knight" -> SpearKnightMotion(c.frames, u.x, ALLY_HEIGHT, knightFx) { index -> knightHit(u, index) }
+        "fish_1" -> FishMotion(
+            Assets.bitmap(c.frames.getValue(Pose.IDLE).first()), shooter = false, unitWidth = FISH_1_WIDTH, demoScale = 0.95f, hover = FISH_HOVER,
+            onHit = { unitHit(u, FISH_HIT_OFFSET) }, onShoot = { _, _, _ -> }
+        )
+        "fish_2" -> FishMotion(
+            Assets.bitmap(c.frames.getValue(Pose.IDLE).first()), shooter = true, unitWidth = FISH_2_WIDTH, demoScale = 1.15f, hover = FISH_HOVER,
+            mouthX = 428f, mouthY = 197f,
+            onHit = { Float.NaN }, onShoot = { index, mx, my -> shootBubble(u, index, mx, my) }
+        )
+        "war_tiger" -> TigerMotion(c.frames) { unitHit(u, TIGER_HIT_OFFSET) }
+        "mermaid" -> MermaidMotion(
+            c.frames.getValue(Pose.IDLE).first(),
+            listOf(
+                R.drawable.effect_mermaid_dragon_1, R.drawable.effect_mermaid_dragon_2, R.drawable.effect_mermaid_dragon_3,
+                R.drawable.effect_mermaid_dragon_4, R.drawable.effect_mermaid_dragon_5, R.drawable.effect_mermaid_dragon_6,
+                R.drawable.effect_mermaid_dragon_7, R.drawable.effect_mermaid_dragon_8
+            ),
+            MERMAID_HEIGHT, u.x
+        ) { unitHit(u, MERMAID_HIT_OFFSET) }
+        else -> null
+    }
+
+    // 모션이 피해를 줄 순간: 피해를 주고, 타격 이펙트를 낼 x(맵 좌표)를 돌려준다. (대상 앞 offset 자리)
+    private fun unitHit(u: BattleUnit, offset: Float): Float {
+        val t = u.target
+        strike(u)
+        return if (t == null) Float.NaN else t.x - (if (t.structure) t.halfWidth else offset)
+    }
+
+    // 물방울 한 발: 입에서 나가 대상을 향해 날아간다. index마다 위/가운데/아래로 퍼졌다가 모인다.
+    private fun shootBubble(u: BattleUnit, index: Int, mx: Float, my: Float) {
+        val spread = (index - 1) * BUBBLE_SPREAD
+        val max = BUBBLE_MAX_R[index.coerceIn(0, BUBBLE_MAX_R.lastIndex)]
+        bubbles.add(Bubble(mx, my, u.target, u.stats.attack, spread, max))
+    }
+
+    private fun updateBubbles(dt: Float) {
+        for (b in bubbles) {
+            b.life += dt
+            b.r = min(b.maxRadius, b.r + BUBBLE_GROW * dt)
+            var t = b.target
+            if (t == null || t.hp <= 0) {   // 대상이 쓰러졌으면 가장 가까운 다른 적으로 바꾼다.
+                t = units.filter { it.team == Team.ENEMY && it.hp > 0 }.minByOrNull { abs(it.x - b.x) }
+                b.target = t
+            }
+            if (t == null) {
+                b.dead = true
+                continue
+            }
+            val reach = t.halfWidth + BUBBLE_HIT_RANGE
+            val aimY = GROUND_Y - BUBBLE_AIM_HEIGHT
+            b.baseY += (aimY - b.baseY) * min(1f, dt * 3f)
+            b.y = b.baseY + b.spread * exp(-b.life * 3.2f) + sin(b.life * 9f + b.spread) * 3f
+            b.x += BUBBLE_SPEED * dt
+            if (b.x >= t.x - reach) {   // 닿았다: 피해를 주고, 일정 확률로 슬로우를 건다.
+                hit(t, b.damage)
+                if (kotlin.random.Random.nextFloat() < BUBBLE_SLOW_CHANCE) t.bubbleSlowTime = BUBBLE_SLOW_SECONDS
+                bubbleFx.ring(b.x, b.y)
+                bubbleFx.puff(b.x, b.y, 5, -1f)
+                b.dead = true
+            } else if (b.life > BUBBLE_LIFE) {
+                b.dead = true
+            }
+        }
+        bubbles.removeAll { it.dead }
+        bubbleFx.update(dt)
+    }
+
+    private fun drawBubbles(g: Gfx) {
+        for (b in bubbles) {
+            bubbleFill.color = Color.argb(150, 190, 230, 248)
+            g.circle(b.x, b.y, b.r, bubbleFill)
+            bubbleFill.color = Color.argb(120, 110, 185, 220)
+            g.circle(b.x + b.r * 0.15f, b.y + b.r * 0.15f, b.r * 0.7f, bubbleFill)
+            bubbleStroke.color = Color.argb(240, 70, 140, 180)
+            bubbleStroke.strokeWidth = 2.5f
+            g.circle(b.x, b.y, b.r, bubbleStroke)
+            bubbleFill.color = Color.argb(235, 255, 255, 255)
+            g.circle(b.x - b.r * 0.38f, b.y - b.r * 0.38f, b.r * 0.22f, bubbleFill)
+        }
+        bubbleFx.draw(g)
+    }
+
+    // 느려진 유닛 표시: 발밑에 푸른 고리, 머리 위에 아래 화살표가 든 작은 물방울 배지 (끝나기 직전에 서서히 사라진다.)
+    private fun drawSlowMark(g: Gfx, u: BattleUnit) {
+        val left = max(u.slowTime, u.bubbleSlowTime)
+        if (left <= 0f) return
+        val ally = u.team == Team.UNIT
+        val height = if (ally) ALLY_HEIGHT else u.drawHeight
+        val feet = GROUND_Y + if (ally) 20f else 30f
+        val a = if (left < SLOW_MARK_FADE) left / SLOW_MARK_FADE else 1f
+        val pulse = 0.5f + 0.5f * sin(time * 6f)
+        uiPaint.style = Paint.Style.STROKE
+        uiPaint.strokeWidth = 3f
+        uiPaint.color = Color.argb((130 * a * (0.6f + 0.4f * pulse)).toInt(), 130, 215, 255)
+        g.oval(u.x - 38f, feet - 7f, u.x + 38f, feet + 9f, uiPaint)
+
+        val cx = u.x
+        val cy = feet - height - 24f + sin(time * 4f) * 2f
+        uiPaint.style = Paint.Style.FILL
+        uiPaint.color = Color.argb((215 * a).toInt(), 28, 86, 150)
+        g.circle(cx, cy, 13f, uiPaint)
+        uiPaint.style = Paint.Style.STROKE
+        uiPaint.strokeWidth = 2.5f
+        uiPaint.color = Color.argb((255 * a).toInt(), 150, 225, 255)
+        g.circle(cx, cy, 13f, uiPaint)
+        uiPaint.strokeWidth = 3f
+        uiPaint.strokeCap = Paint.Cap.ROUND
+        uiPaint.color = Color.argb((255 * a).toInt(), 225, 247, 255)
+        g.line(cx - 6f, cy - 6f, cx, cy - 1f, uiPaint)
+        g.line(cx, cy - 1f, cx + 6f, cy - 6f, uiPaint)
+        g.line(cx - 6f, cy + 1f, cx, cy + 6f, uiPaint)
+        g.line(cx, cy + 6f, cx + 6f, cy + 1f, uiPaint)
+        uiPaint.strokeCap = Paint.Cap.BUTT
+        uiPaint.style = Paint.Style.FILL
     }
 
     // 창기사가 찌르는 순간: 피해를 주고, 타격 이펙트를 낼 x(맵 좌표)를 돌려준다.
@@ -393,8 +546,9 @@ class BattleScene(
         for (u in units) {
             u.age += dt
             u.poseTime += dt
-            u.cooldown -= dt
+            u.cooldown -= dt * (if (u.bubbleSlowTime > 0f) BUBBLE_SLOW_MUL else 1f)   // 물방울에 맞으면 공격도 느려진다.
             if (u.slowTime > 0f) u.slowTime -= dt
+            if (u.bubbleSlowTime > 0f) u.bubbleSlowTime -= dt
             if (u.netTime > 0f) u.netTime -= dt
             u.fadeTime += dt
         }
@@ -409,6 +563,7 @@ class BattleScene(
         units.removeAll { it.hp <= 0 && !it.structure }   // 체력이 다한 유닛은 사라진다. (요새는 남는다.)
 
         knightFx.update(dt * SpearKnightMotion.DEMO_SPEED)
+        updateBubbles(dt)
         shake = 0f
         flash = 0f
         for (u in units) u.motion?.let {
@@ -531,8 +686,8 @@ class BattleScene(
         }
     }
 
-    // 창기사: 달리기 / 공격(2연속 찌르기) / 대기를 SpearKnightMotion이 맡는다. 여기서는 언제 무엇을 할지만 정한다.
-    private fun updateKnight(u: BattleUnit, m: SpearKnightMotion, dt: Float) {
+    // 모션이 있는 유닛(창기사, 물고기, 워 타이거, 인어): 달리기 / 공격 / 대기를 모션이 맡는다. 여기서는 언제 무엇을 할지만 정한다.
+    private fun updateMotionUnit(u: BattleUnit, m: UnitMotion, dt: Float) {
         m.extraX = u.lookX
         m.extraLean = u.lookLean
         val bottom = GROUND_Y + 20f
@@ -558,7 +713,7 @@ class BattleScene(
                 u.target = target
                 u.hitIndex = 0
                 u.cooldown = u.stats.attackInterval
-                m.startAttack()
+                m.startAttack(gap(u, target))
             }
             m.update(dt, u.x, bottom, false, u.stepPhase)
         } else {
@@ -574,7 +729,7 @@ class BattleScene(
     private fun updateUnit(u: BattleUnit, dt: Float) {
         val motion = u.motion
         if (motion != null) {
-            updateKnight(u, motion, dt)
+            updateMotionUnit(u, motion, dt)
             return
         }
         if (u.knockTime >= 0f) {
@@ -641,6 +796,8 @@ class BattleScene(
 
     private fun drawUnits(g: Gfx) {
         for (u in units) if (!u.structure) drawUnit(g, u)   // 요새는 drawTower로 그린다.
+        for (u in units) if (!u.structure) drawSlowMark(g, u)
+        drawBubbles(g)
         knightFx.draw(g)
         drawCastleBlast(g)
     }
@@ -872,6 +1029,15 @@ class BattleScene(
         if (win) {
             drawReward(g, Currency.PEARL, info.rewardPearl, resultPanel.top + 175f)
             drawReward(g, Currency.CORAL, info.rewardCoral, resultPanel.top + 245f)
+            if (rescued.isNotEmpty()) {   // 처음 클리어해서 수호자를 구출했다.
+                uiTextPaint.textAlign = Paint.Align.CENTER
+                uiTextPaint.textSize = 40f
+                uiTextPaint.color = Color.rgb(255, 225, 130)
+                g.text(rescued.joinToString(", ") { it.name } + " 구출!", resultPanel.centerX(), resultPanel.top + 330f, uiTextPaint, shadow = true)
+                uiTextPaint.textSize = 30f
+                uiTextPaint.color = Color.WHITE
+                g.text("이제 전투에서 사용할 수 있어요", resultPanel.centerX(), resultPanel.top + 378f, uiTextPaint, shadow = true)
+            }
         } else {
             uiTextPaint.textSize = 40f
             g.text("다시 도전해 보세요", resultPanel.centerX(), resultPanel.top + 205f, uiTextPaint, shadow = true)
@@ -1320,6 +1486,30 @@ class BattleScene(
         const val KNOCKBACK_SECONDS = 0.3f  // 밀려나는 데 걸리는 시간
 
         const val FLASH_SECONDS = 0.5f      // 소환 쿨타임이 끝났을 때 칸이 반짝이는 시간
+
+        // 수호자 그림 크기와 타격 위치
+        const val FISH_1_WIDTH = 150f       // 기본 캐릭터(박치기) 그림 가로
+        const val FISH_2_WIDTH = 135f       // 기본 캐릭터 2(물방울) 그림 가로
+        const val FISH_HOVER = 52f          // 물고기가 바닥에서 떠 있는 높이
+        const val FISH_HIT_OFFSET = 40f     // 대상 앞 이만큼 앞에서 부딪힌 것으로 그린다.
+        const val TIGER_HIT_OFFSET = 100f
+        const val MERMAID_HEIGHT = 260f
+        const val MERMAID_HIT_OFFSET = 40f
+        const val RESCUE_EXTRA_H = 100f     // 수호자를 구출하는 클리어 결과 팝업이 더 길어지는 높이
+
+        // 물방울: 닿으면 BUBBLE_SLOW_CHANCE 확률로 BUBBLE_SLOW_SECONDS 동안 BUBBLE_SLOW_MUL배 속도(이동/공격)가 된다.
+        const val BUBBLE_SLOW_CHANCE = 0.10f
+        const val BUBBLE_SLOW_SECONDS = 2f
+        const val BUBBLE_SLOW_MUL = 0.5f
+        const val SLOW_MARK_FADE = 0.4f     // 슬로우 표시가 사라지는 데 걸리는 시간
+        const val BUBBLE_SPEED = 520f
+        const val BUBBLE_START_R = 6f
+        const val BUBBLE_GROW = 90f
+        val BUBBLE_MAX_R = floatArrayOf(14f, 18f, 15f)
+        const val BUBBLE_SPREAD = 36f
+        const val BUBBLE_AIM_HEIGHT = 70f   // 물방울이 노리는 높이 (바닥 위)
+        const val BUBBLE_HIT_RANGE = 24f
+        const val BUBBLE_LIFE = 2.2f
 
         // 조개 레벨업: 레벨당 생산 속도 +10%, 총량 +250. 다음 레벨 비용 = BASE + STEP x 현재 레벨
         const val SHELL_MAX_LEVEL = 8

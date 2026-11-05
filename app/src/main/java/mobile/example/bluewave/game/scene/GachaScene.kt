@@ -33,7 +33,7 @@ import mobile.example.bluewave.game.data.PlayerData
 // 수호자 뽑기 화면. 대기 -> (1회/5회 버튼) -> 확인 팝업 -> 소환 연출 -> 카드 공개 -> 대기 순서로 흐른다.
 // 배경 그림에 제단과 "1회 뽑기 / 5회 뽑기" 버튼이 포함되어 있어서, 버튼은 위치(비율)만 정해 터치를 처리한다.
 // 대기 연출(빛줄기, 소환진, 물방울 빛, 기포, 반짝임)과 뽑기 연출은 모두 코드로 그린다.
-// 뽑기는 진주를 쓴다. (1회 100 / 5회 500) 결과는 임시로 창기사 고정이다.
+// 뽑기는 진주를 쓴다. (1회 100 / 5회 500) 결과는 뽑기 캐릭터(워 타이거, 인어) 중에서 같은 확률로 정한다.
 class GachaScene(private val onBack: () -> Unit) : Scene {
 
     private enum class Phase { IDLE, CONFIRM, SUMMON, REVEAL }
@@ -153,15 +153,15 @@ class GachaScene(private val onBack: () -> Unit) : Scene {
         phaseT = 0f
     }
 
-    // 확인을 누르면 진주를 쓰고 결과를 정해 소환 연출을 시작한다. (임시: 창기사 고정)
+    // 확인을 누르면 진주를 쓰고 결과를 정해 소환 연출을 시작한다. (뽑기 캐릭터 중에서 같은 확률로 뽑는다.)
     private fun startSummon() {
         if (!PlayerData.spend(Currency.PEARL, costOf(pendingCount))) {
             phase = Phase.IDLE
             toastTime = TOAST_SECONDS
             return
         }
-        val pick = Characters.all.first { it.id == "spear_knight" }
-        results = List(pendingCount) { pick }
+        val pool = Characters.gachaPool
+        results = List(pendingCount) { pool.random() }
         results.forEach { Characters.unlock(it.id) }
         resultColor = results.maxBy { it.grade.ordinal }.grade.color
         phase = Phase.SUMMON

@@ -30,7 +30,7 @@ class UnitStats(
 }
 
 // 수호자(아군 캐릭터) 한 명의 정보.
-// unlocked가 false면 강화 화면 목록에 나오지 않는다. (뽑기가 생기면 Characters.unlock(id)로 연다.)
+// 뽑기로 얻기 전(unlocked == false)에는 강화 화면 목록과 전투 소환 칸에 나오지 않는다. (Characters.unlock(id)로 연다.)
 class CharacterData(
     val id: String,
     val name: String,
@@ -41,9 +41,16 @@ class CharacterData(
     val summonCost: Int,                         // 소환에 드는 조개
     val summonCooldown: Float,                   // 소환 쿨타임(초)
     val anchorX: Map<Int, Float> = emptyMap(),   // 그림별 발 위치(가로, 그림 픽셀). 없으면 그림 가운데
-    unlocked: Boolean
+    val unlockStage: String? = null,             // 이 스테이지를 클리어하면 구출된다. (null이면 아래 gacha 여부를 따른다.)
+    val gacha: Boolean = false                   // true면 뽑기로만 얻는다. (unlockStage도 gacha도 아니면 처음부터 쓴다.)
 ) {
-    var unlocked = unlocked
+    // 쓸 수 있는지: 뽑기 캐릭터는 뽑은 뒤, 스테이지 캐릭터는 그 스테이지를 클리어한 뒤, 나머지는 처음부터
+    val unlocked: Boolean
+        get() = when {
+            gacha -> PlayerData.isOwned(id)
+            unlockStage != null -> PlayerData.isCleared(unlockStage)
+            else -> true
+        }
 
     // 상세 패널에 보여 줄 전신 = 대기 포즈의 첫 그림
     @DrawableRes
@@ -62,7 +69,68 @@ class EnemyData(
 )
 
 object Characters {
+    private fun still(frame: Int) = mapOf(
+        Pose.IDLE to listOf(frame), Pose.MOVE to listOf(frame), Pose.WINDUP to listOf(frame),
+        Pose.ATTACK to listOf(frame), Pose.RECOVER to listOf(frame)
+    )
+
     val all = listOf(
+        // 기본 캐릭터: 처음부터 쓴다. 약하지만 싸고 쿨타임이 짧아 물량으로 민다. 한 번 몸통 박치기.
+        CharacterData(
+            id = "fish_1",
+            name = "새끼 물고기",
+            grade = Grade.BASIC,
+            portrait = R.drawable.character_fish_1_portrait,
+            frames = still(R.drawable.character_fish_1),
+            stats = UnitStats(maxHp = 60, attack = 7, range = 110f, speed = 85f, attackInterval = 2.2f),
+            summonCost = 100,
+            summonCooldown = 3f
+        ),
+        // 기본 캐릭터 2: 1-1 클리어로 구출. 물방울 3발을 쏘고, 맞은 적은 가끔 느려진다.
+        CharacterData(
+            id = "fish_2",
+            name = "두건 물고기",
+            grade = Grade.BASIC,
+            portrait = R.drawable.character_fish_2_portrait,
+            frames = still(R.drawable.character_fish_2),
+            stats = UnitStats(maxHp = 45, attack = 5, range = 400f, speed = 75f, attackInterval = 3.2f),
+            summonCost = 200,
+            summonCooldown = 5f,
+            unlockStage = "1-1"
+        ),
+        // 전설: 뽑기로만 나온다. 달려가 도약 공격.
+        CharacterData(
+            id = "war_tiger",
+            name = "워 타이거",
+            grade = Grade.LEGEND,
+            portrait = R.drawable.character_war_tiger_portrait,
+            frames = mapOf(
+                Pose.IDLE to listOf(R.drawable.character_war_tiger_idle),
+                Pose.MOVE to listOf(
+                    R.drawable.character_war_tiger_run_1, R.drawable.character_war_tiger_run_2, R.drawable.character_war_tiger_run_3,
+                    R.drawable.character_war_tiger_run_4, R.drawable.character_war_tiger_run_5, R.drawable.character_war_tiger_run_6
+                ),
+                Pose.WINDUP to listOf(R.drawable.character_war_tiger_windup),
+                Pose.ATTACK to listOf(R.drawable.character_war_tiger_leap, R.drawable.character_war_tiger_strike),
+                Pose.RECOVER to listOf(R.drawable.character_war_tiger_land, R.drawable.character_war_tiger_recover)
+            ),
+            stats = UnitStats(maxHp = 260, attack = 45, range = 280f, speed = 230f, attackInterval = 2.9f),
+            summonCost = 900,
+            summonCooldown = 20f,
+            gacha = true
+        ),
+        // 전설: 뽑기로만 나온다. 멀리서 물의 용을 불러 내리꽂는다.
+        CharacterData(
+            id = "mermaid",
+            name = "심해의 인어",
+            grade = Grade.LEGEND,
+            portrait = R.drawable.character_mermaid_portrait,
+            frames = still(R.drawable.character_mermaid),
+            stats = UnitStats(maxHp = 150, attack = 110, range = 560f, speed = 60f, attackInterval = 4.8f),
+            summonCost = 1200,
+            summonCooldown = 30f,
+            gacha = true
+        ),
         CharacterData(
             id = "spear_knight",
             name = "창기사",
@@ -89,16 +157,25 @@ object Characters {
                 R.drawable.character_spear_knight_frame_7 to 242.2f,
                 R.drawable.character_spear_knight_frame_8 to 186.6f
             ),
-            unlocked = true   // 뽑기 구현 전까지 고정
+            unlockStage = "2-1"   // 2-1을 클리어하면 구출된다.
         )
     )
+
+    // 뽑기에서 나오는 수호자
+    val gachaPool: List<CharacterData> get() = all.filter { it.gacha }
+
+    // 이 스테이지를 클리어하면 구출되는 수호자
+    fun rescuedBy(stageId: String): List<CharacterData> = all.filter { it.unlockStage == stageId }
 
     // 해당 등급에서 사용 가능한 수호자
     fun owned(grade: Grade): List<CharacterData> = all.filter { it.grade == grade && it.unlocked }
 
-    // 뽑기에서 얻었을 때 호출
+    // 전투에 데려갈 수 있는 수호자 (뽑기로 얻은 것 전부, 등급 높은 순)
+    fun ownedAll(): List<CharacterData> = all.filter { it.unlocked }.sortedByDescending { it.grade.ordinal }
+
+    // 뽑기에서 얻었을 때 호출 (스테이지로 구출하는 수호자는 클리어 기록이 곧 해금이다.)
     fun unlock(id: String) {
-        all.firstOrNull { it.id == id }?.unlocked = true
+        PlayerData.setOwned(id)
     }
 }
 

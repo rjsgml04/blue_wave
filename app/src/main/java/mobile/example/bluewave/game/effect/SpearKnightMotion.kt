@@ -34,7 +34,7 @@ class SpearKnightMotion(
     unitHeight: Float,
     private val fx: KnightFx,
     private val onHit: (Int) -> Float
-) {
+) : UnitMotion {
     // 그림 한 장의 정보 (w, h, ax = 데모 그림 기준, 가로 ax가 발 위치, tip = 창끝)
     private class Frame(val bmp: Bitmap, val w: Float, val h: Float, val ax: Float, val tipX: Float, val tipY: Float)
 
@@ -66,11 +66,11 @@ class SpearKnightMotion(
     private var bubbleAcc = 0f
 
     // 바깥(BattleScene)에서 쓰는 값
-    var extraX = 0f                   // 넉백 등으로 더해지는 쏠림(맵 길이)과 기울기(도)
-    var extraLean = 0f
-    var shake = 0f                    // 화면 흔들림 세기 (데모 픽셀)
-    var flash = 0f                    // 화면 번쩍임 (0 ~ 0.16)
-    val attacking: Boolean get() = mode == Mode.ATTACK
+    override var extraX = 0f                   // 넉백 등으로 더해지는 쏠림(맵 길이)과 기울기(도)
+    override var extraLean = 0f
+    override var shake = 0f                    // 화면 흔들림 세기 (데모 픽셀)
+    override var flash = 0f                    // 화면 번쩍임 (0 ~ 0.16)
+    override val attacking: Boolean get() = mode == Mode.ATTACK
 
     // 이번 프레임의 모습
     private var cur = f4
@@ -100,7 +100,7 @@ class SpearKnightMotion(
     private val dst = RectF()
 
     // 공격 동작을 시작한다. (달리던 쏠림/기울기에서 이어진다.)
-    fun startAttack() {
+    override fun startAttack(gap: Float) {
         startX = px
         startRot = rot
         decayX = 0f
@@ -112,7 +112,7 @@ class SpearKnightMotion(
     }
 
     // 밀려나는 등 공격이 끊길 때
-    fun interrupt() {
+    override fun interrupt() {
         if (mode == Mode.ATTACK) {
             mode = Mode.IDLE
             idleT = IDLE_STEADY
@@ -121,7 +121,7 @@ class SpearKnightMotion(
     }
 
     // dt는 실제 시간. moving이면 달리기 모션, 아니면 대기. steps는 유닛이 걸은 거리에 맞춘 걸음 진행도.
-    fun update(dt: Float, x: Float, groundY: Float, moving: Boolean, steps: Float) {
+    override fun update(dt: Float, x: Float, groundY: Float, moving: Boolean, steps: Float) {
         val d = dt * DEMO_SPEED
         this.x = x
         this.groundY = groundY
@@ -316,7 +316,7 @@ class SpearKnightMotion(
     // ───────── 그리기 ─────────
     // 순서: 소환 빛기둥 -> 속도선 -> 몸 -> 창끝 빛 -> 대기 연출 (입자는 KnightFx가 따로 그린다.)
 
-    fun draw(g: Gfx) {
+    override fun draw(g: Gfx) {
         drawSummon(g)
         drawLines(g)
         drawKnight(g)

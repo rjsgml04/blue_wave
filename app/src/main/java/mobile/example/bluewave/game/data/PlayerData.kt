@@ -86,6 +86,14 @@ object PlayerData {
         prefs.edit().putBoolean("cleared_$stageId", true).apply()
     }
 
+    // ───────── 수호자 보유 (뽑기로만 얻는다) ─────────
+
+    fun isOwned(id: String): Boolean = prefs.getBoolean("owned_$id", false)
+
+    fun setOwned(id: String) {
+        prefs.edit().putBoolean("owned_$id", true).apply()
+    }
+
     // ───────── 수호자 레벨 ─────────
 
     fun levelOf(id: String): Int = prefs.getInt("level_$id", 1)
