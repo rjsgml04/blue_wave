@@ -65,6 +65,13 @@ class StageSelectScene(
         dx * dx + dy * dy <= 1f
     }
 
+    // 2-1 블록 터치 영역 (둘째 페이지)
+    private val block21 = PressArea { x, y ->
+        val dx = (x - BLOCK21_X) / BLOCK21_RX
+        val dy = (y - BLOCK21_Y) / BLOCK21_RY
+        dx * dx + dy * dy <= 1f
+    }
+
     // 열려 있는 팝업 (없으면 null)
     private var popup: StagePopup? = null
 
@@ -192,6 +199,13 @@ class StageSelectScene(
             )
         }
 
+        if (block21.pressed && pos == 1f) {
+            g.oval(
+                BLOCK21_X - BLOCK21_RX, BLOCK21_Y - BLOCK21_RY,
+                BLOCK21_X + BLOCK21_RX, BLOCK21_Y + BLOCK21_RY, glowPaint
+            )
+        }
+
         drawNotice(g)
         popup?.draw(g)  // 맨 위에
     }
@@ -210,6 +224,8 @@ class StageSelectScene(
         if (page == 0 && pos == 0f) {
             if (block11.onTouch(action, x, y)) tryOpen(Stages.stage1_1)
             if (block12.onTouch(action, x, y)) tryOpen(Stages.stage1_2)
+        } else if (page == 1 && pos == 1f) {
+            if (block21.onTouch(action, x, y)) tryOpen(Stages.stage2_1)
         }
     }
 
@@ -229,6 +245,12 @@ class StageSelectScene(
         const val BLOCK12_Y = 558f
         const val BLOCK12_RX = 150f
         const val BLOCK12_RY = 88f
+
+        // 2-1 블록 (둘째 페이지, 배경 그림의 2-1 발판 자리)
+        const val BLOCK21_X = 992f
+        const val BLOCK21_Y = 226f
+        const val BLOCK21_RX = 125f
+        const val BLOCK21_RY = 62f
 
         const val NOTICE_SECONDS = 2.4f
     }

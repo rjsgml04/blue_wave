@@ -70,8 +70,25 @@ object Stages {
         requires = "1-1"
     )
 
+    // 2-1: 1-2를 클리어해야 열린다. 클리어하면 창기사를 구출한다. (적은 지금까지 나온 3종을 더 강하게 세운다.)
+    val stage2_1 = StageInfo(
+        id = "2-1",
+        subtitle = "가라앉은 난파선",
+        hint = "갇혀 있던 창기사가 도움을 기다린다!",
+        battleBackground = R.drawable.background_battle_stage_2,
+        enemyCastleHp = 1200,
+        spawns = listOf(
+            EnemySpawn(Enemies.netBall, firstDelay = 0f, interval = 20f, statScale = 1.3f),
+            EnemySpawn(Enemies.vinylJelly, firstDelay = 8f, interval = 18f, statScale = 1.3f),
+            EnemySpawn(Enemies.eliteNetBall, firstDelay = 40f, interval = 55f, statScale = 1.3f)
+        ),
+        rewardPearl = 200,
+        rewardCoral = 120,
+        requires = "1-2"
+    )
+
     // 스테이지 선택 화면이 id로 찾는다.
-    val all = listOf(stage1_1, stage1_2)
+    val all = listOf(stage1_1, stage1_2, stage2_1)
 
     fun byId(id: String): StageInfo? = all.firstOrNull { it.id == id }
 }
