@@ -18,6 +18,7 @@ import mobile.example.bluewave.game.core.Scene
 import mobile.example.bluewave.game.core.WORLD_HEIGHT
 import mobile.example.bluewave.game.core.WORLD_WIDTH
 import mobile.example.bluewave.game.component.CurrencyHud
+import mobile.example.bluewave.game.component.StaminaHud
 import mobile.example.bluewave.game.component.PressArea
 import mobile.example.bluewave.game.data.Currency
 
@@ -35,6 +36,8 @@ class LobbyScene(
     private val dst = RectF()
     private var time = 0f
     private val hud = CurrencyHud(listOf(Currency.PEARL, Currency.CORAL), 36f, 36f)
+    // 행동력은 재화 칸 오른쪽 옆 (같은 줄)
+    private val staminaHud = StaminaHud(36f + CurrencyHud.widthFor(2) + 20f, 31f)
 
     // ───────── 메뉴 ─────────
 
@@ -156,6 +159,7 @@ class LobbyScene(
 
     override fun update(dt: Float) {
         time += dt
+        staminaHud.update(dt)
         if (toastTime > 0f) toastTime -= dt
 
         updateAmbient(dt)
@@ -228,6 +232,7 @@ class LobbyScene(
         for (f in fishes) drawFish(g, f)
         drawBall(g)
         hud.draw(g)
+        staminaHud.draw(g)
         drawMenuFeedback(g)
     }
 

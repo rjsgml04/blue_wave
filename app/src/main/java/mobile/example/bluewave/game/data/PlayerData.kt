@@ -2,6 +2,7 @@ package mobile.example.bluewave.game.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlin.math.min
 
 // 재화 종류. PEARL = 뽑기 재화, CORAL = 수호자 강화 재화
 enum class Currency(val label: String) {
@@ -53,14 +54,71 @@ object PlayerData {
 
     const val MAX_LEVEL = 10
 
+    // 행동력: 스테이지를 시작할 때 쓴다. 최대치까지 STAMINA_SECONDS초에 하나씩 찬다. (앱을 꺼 둔 시간도 센다.)
+    const val STAMINA_MAX = 10
+    const val STAMINA_SECONDS = 30
+
     private lateinit var prefs: SharedPreferences
     private val amounts = IntArray(Currency.entries.size)
+    private var staminaNow = STAMINA_MAX      // 마지막으로 계산한 행동력
+    private var staminaBase = 0L              // 다음 한 칸이 차기 시작한 시각(ms). 가득 차 있으면 의미 없다.
 
     fun init(context: Context) {
         prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         for (c in Currency.entries) {
             amounts[c.ordinal] = prefs.getInt(c.name, if (c == Currency.PEARL) START_PEARL else START_CORAL)
         }
+        staminaNow = prefs.getInt("stamina", STAMINA_MAX).coerceIn(0, STAMINA_MAX)
+        staminaBase = prefs.getLong("stamina_time", System.currentTimeMillis())
+        refreshStamina()
+    }
+
+    // ───────── 행동력 ─────────
+
+    // 흐른 시간만큼 행동력을 채운다. (기기 시계를 되돌리면 그 시각부터 다시 센다.)
+    private fun refreshStamina() {
+        val now = System.currentTimeMillis()
+        val before = staminaNow
+        val period = STAMINA_SECONDS * 1000L
+        if (staminaNow >= STAMINA_MAX) {
+            staminaBase = now
+        } else {
+            if (now < staminaBase) staminaBase = now
+            val gained = ((now - staminaBase) / period).toInt()
+            if (gained > 0) {
+                staminaNow = min(STAMINA_MAX, staminaNow + gained)
+                staminaBase += gained * period
+                if (staminaNow >= STAMINA_MAX) staminaBase = now
+            }
+        }
+        if (staminaNow != before) saveStamina()
+    }
+
+    private fun saveStamina() {
+        prefs.edit().putInt("stamina", staminaNow).putLong("stamina_time", staminaBase).apply()
+    }
+
+    fun stamina(): Int {
+        refreshStamina()
+        return staminaNow
+    }
+
+    // 다음 한 칸이 찰 때까지 남은 시간(초). 가득 차 있으면 0
+    fun staminaSecondsLeft(): Float {
+        refreshStamina()
+        if (staminaNow >= STAMINA_MAX) return 0f
+        val left = STAMINA_SECONDS * 1000L - (System.currentTimeMillis() - staminaBase)
+        return (left / 1000f).coerceIn(0f, STAMINA_SECONDS.toFloat())
+    }
+
+    // 모자라면 아무것도 하지 않고 false. 가득 찬 상태에서 쓰면 그때부터 충전을 센다.
+    fun spendStamina(n: Int): Boolean {
+        refreshStamina()
+        if (staminaNow < n) return false
+        if (staminaNow >= STAMINA_MAX) staminaBase = System.currentTimeMillis()
+        staminaNow -= n
+        saveStamina()
+        return true
     }
 
     fun amount(c: Currency): Int = amounts[c.ordinal]

@@ -29,7 +29,8 @@ class StageInfo(
     val spawns: List<EnemySpawn>,      // 적 등장 규칙
     val rewardPearl: Int,              // 승리 보상: 진주(뽑기 재화)
     val rewardCoral: Int,              // 승리 보상: 산호(강화 재화)
-    val requires: String? = null       // 먼저 클리어해야 하는 스테이지 id (없으면 처음부터 열려 있다)
+    val requires: String? = null,      // 먼저 클리어해야 하는 스테이지 id (없으면 처음부터 열려 있다)
+    val staminaCost: Int = 1           // 전투를 시작할 때 드는 행동력
 ) {
     // 팝업 제목. 예: "스테이지 1-1 : 첫 출동"
     val title: String get() = "스테이지 $id : $subtitle"

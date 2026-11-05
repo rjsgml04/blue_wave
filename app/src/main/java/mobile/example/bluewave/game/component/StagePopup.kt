@@ -12,6 +12,7 @@ import mobile.example.bluewave.R
 import mobile.example.bluewave.game.core.Assets
 import mobile.example.bluewave.game.core.WORLD_HEIGHT
 import mobile.example.bluewave.game.core.WORLD_WIDTH
+import mobile.example.bluewave.game.data.PlayerData
 import mobile.example.bluewave.game.data.StageInfo
 
 // 스테이지 정보 팝업. 틀 그림 위에 제목, 출현 적, 안내 문구, "전투 시작" 글씨를 코드로 올린다.
@@ -23,6 +24,7 @@ class StagePopup(
     private val onClose: () -> Unit
 ) {
     private val frame = Assets.bitmap(R.drawable.interface_stage_popup)
+    private val staminaIcon = Assets.bitmap(R.drawable.interface_icon_stamina)
     private val enemyBitmaps = info.enemies.map { Assets.bitmap(it.image) }
 
     // 팝업이 놓이는 자리 (가운데)
@@ -44,6 +46,7 @@ class StagePopup(
 
     private var time = 0f        // 적이 숨 쉬는 연출용
     private var openT = 0f       // 열리는 진행도 (0 -> 1)
+    private var shortageT = 0f   // 행동력이 모자란다는 안내가 남은 시간
 
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val dimPaint = Paint().apply { color = Color.BLACK }
@@ -61,6 +64,12 @@ class StagePopup(
     fun update(dt: Float) {
         time += dt
         openT = min(1f, openT + dt / OPEN_SECONDS)
+        if (shortageT > 0f) shortageT = maxOf(0f, shortageT - dt)
+    }
+
+    // 행동력이 모자라서 시작하지 못했다. 잠깐 안내 띠를 붉은 문구로 바꾼다.
+    fun showShortage() {
+        shortageT = SHORTAGE_SECONDS
     }
 
     fun draw(g: Gfx) {
@@ -79,14 +88,29 @@ class StagePopup(
 
         drawEnemies(g)
 
-        drawFitted(g, info.hint, barRect, 34f, Color.rgb(20, 60, 80))
+        if (shortageT > 0f) {
+            val sec = Math.ceil(PlayerData.staminaSecondsLeft().toDouble()).toInt()
+            drawFitted(g, "행동력이 모자라요! ${sec}초 뒤에 한 칸 차요", barRect, 34f, Color.rgb(200, 40, 40))
+        } else {
+            drawFitted(g, info.hint, barRect, 34f, Color.rgb(20, 60, 80))
+        }
 
         // 누르는 동안 버튼을 어둡게
         if (startArea.pressed) {
             dst.set(buttonRect)
             g.roundRect(dst, dst.height() / 2f, pressPaint)
         }
-        drawFitted(g, "전투 시작", buttonRect, 52f, Color.WHITE, shadow = true)
+        // 버튼: 글씨는 왼쪽으로 조금 밀고, 오른쪽에 드는 행동력(등불 + 숫자)을 보여 준다. 모자라면 붉게.
+        dst.set(buttonRect.left, buttonRect.top, buttonRect.right - 112f, buttonRect.bottom)
+        drawFitted(g, "전투 시작", dst, 50f, Color.WHITE, shadow = true)
+        val ih = buttonRect.height() * 0.72f
+        val iw = ih * staminaIcon.width / staminaIcon.height
+        val ix = buttonRect.right - 92f
+        dst.set(ix - iw / 2f, buttonRect.centerY() - ih / 2f, ix + iw / 2f, buttonRect.centerY() + ih / 2f)
+        g.bitmap(staminaIcon, null, dst, bitmapPaint)
+        val enough = PlayerData.stamina() >= info.staminaCost
+        dst.set(ix + iw / 2f, buttonRect.top, buttonRect.right - 14f, buttonRect.bottom)
+        drawFitted(g, "-${info.staminaCost}", dst, 40f, if (enough) Color.WHITE else Color.rgb(140, 20, 20), shadow = enough)
 
         if (closeArea.pressed) {
             g.circle(closeRect.centerX(), closeRect.centerY(), closeRect.width() / 2f, pressPaint)
@@ -150,5 +174,6 @@ class StagePopup(
         const val POPUP_W = 1100f
         const val POPUP_H = POPUP_W * 836f / 1320f   // 그림 비율 유지
         const val OPEN_SECONDS = 0.2f
+        const val SHORTAGE_SECONDS = 2.2f
     }
 }

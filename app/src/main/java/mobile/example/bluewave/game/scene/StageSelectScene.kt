@@ -20,6 +20,7 @@ import mobile.example.bluewave.game.data.Stages
 import mobile.example.bluewave.game.component.ImageButton
 import mobile.example.bluewave.game.component.PressArea
 import mobile.example.bluewave.game.component.StagePopup
+import mobile.example.bluewave.game.component.StaminaHud
 
 // 스테이지 선택 화면. 배경 3장(얕은 바다 / 조금 깊은 바다 / 심해)을 prev/next로 넘겨 본다.
 // 스테이지 블록을 누르면 StagePopup이 뜨고, "전투 시작"에서 onStartBattle(info)를 부른다. (1-1, 1-2 선택 가능. 선행 스테이지를 클리어하지 않았으면 잠금 알림이 뜬다.)
@@ -72,6 +73,9 @@ class StageSelectScene(
         dx * dx + dy * dy <= 1f
     }
 
+    // 행동력 표시: 오른쪽 위
+    private val staminaHud = StaminaHud(WORLD_WIDTH - MARGIN - StaminaHud.WIDTH, MARGIN)
+
     // 열려 있는 팝업 (없으면 null)
     private var popup: StagePopup? = null
 
@@ -111,7 +115,10 @@ class StageSelectScene(
     private fun openPopup(info: StageInfo) {
         popup = StagePopup(
             info,
-            onStart = { onStartBattle(info) },
+            onStart = {
+                // 전투를 시작하려면 행동력이 든다. 모자라면 팝업에 안내만 띄운다.
+                if (PlayerData.spendStamina(info.staminaCost)) onStartBattle(info) else popup?.showShortage()
+            },
             onClose = { popup = null }
         )
     }
@@ -141,6 +148,7 @@ class StageSelectScene(
     override fun update(dt: Float) {
         pos += (page - pos) * min(1f, dt * 10f)
         if (abs(page - pos) < 0.001f) pos = page.toFloat()
+        staminaHud.update(dt)
         popup?.update(dt)
         if (noticeTime > 0f) noticeTime = max(0f, noticeTime - dt)
     }
@@ -206,6 +214,7 @@ class StageSelectScene(
             )
         }
 
+        staminaHud.draw(g)
         drawNotice(g)
         popup?.draw(g)  // 맨 위에
     }
