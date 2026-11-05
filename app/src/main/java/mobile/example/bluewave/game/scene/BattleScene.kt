@@ -9,6 +9,8 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.MotionEvent
 import mobile.example.bluewave.R
+import mobile.example.bluewave.game.component.ContributionEntry
+import mobile.example.bluewave.game.component.ContributionGraph
 import mobile.example.bluewave.game.component.CurrencyIcon
 import mobile.example.bluewave.game.component.PressArea
 import mobile.example.bluewave.game.core.Assets
@@ -165,6 +167,8 @@ class BattleScene(
         var taken = 0
     }
     private val contrib = LinkedHashMap<String, Stat>()
+    private var graph: ContributionGraph? = null   // 결과가 나면 만든다.
+
     private var shake = 0f
     private var flash = 0f
     private var time = 0f
@@ -231,9 +235,11 @@ class BattleScene(
     private var result: Result? = null
     private val resultHeight = RESULT_H + if (rescued.isNotEmpty()) RESCUE_EXTRA_H else 0f
     private val resultPanel = RectF(
-        (WORLD_WIDTH - PANEL_W) / 2f, (WORLD_HEIGHT - resultHeight) / 2f,
-        (WORLD_WIDTH + PANEL_W) / 2f, (WORLD_HEIGHT + resultHeight) / 2f
+        RESULT_LEFT, (WORLD_HEIGHT - resultHeight) / 2f,
+        RESULT_LEFT + RESULT_W, (WORLD_HEIGHT + resultHeight) / 2f
     )
+    // 기여도 그래프 카드: 결과 패널 오른쪽
+    private val graphRect = RectF(RESULT_LEFT + RESULT_W + 24f, 44f, WORLD_WIDTH - RESULT_LEFT, WORLD_HEIGHT - 44f)
     private val resultExit = RectF(
         resultPanel.centerX() - 170f, resultPanel.bottom - 120f, resultPanel.centerX() + 170f, resultPanel.bottom - 40f
     )
@@ -293,7 +299,11 @@ class BattleScene(
     }
 
     override fun update(dt: Float) {
-        if (paused || result != null) return
+        if (result != null) {
+            graph?.update(dt)
+            return
+        }
+        if (paused) return
         time += dt
         updateSummon(dt)
         updateUnits(dt)
@@ -606,8 +616,28 @@ class BattleScene(
             PlayerData.markCleared(info.id)
             PlayerData.add(Currency.PEARL, info.rewardPearl)
             PlayerData.add(Currency.CORAL, info.rewardCoral)
+            buildGraph()
         } else if (units.first { it.structure && it.team == Team.UNIT }.hp <= 0) {
             result = Result.LOSE
+            buildGraph()
+        }
+    }
+
+    // 결과 화면의 기여도 그래프: 소환한 수호자별 기록. 졌으면 원인 힌트 한 줄을 붙인다.
+    private fun buildGraph() {
+        val entries = contrib.values.map { ContributionEntry(it.data.name, it.data.portrait, it.dealt, it.kills, it.taken) }
+        graph = ContributionGraph(entries, if (result == Result.LOSE) defeatHint() else null, graphRect)
+    }
+
+    private fun defeatHint(): String {
+        val list = contrib.values.toList()
+        if (list.isEmpty()) return "수호자를 한 번도 소환하지 못했어요. 조개가 모이면 바로 소환해 보세요"
+        val taken = list.sumOf { it.taken }
+        val top = list.maxBy { it.taken }
+        return if (taken > 0 && top.taken * 2 >= taken) {
+            "${top.data.name}이(가) 가장 많이 맞았어요. 앞에서 버텨 줄 수호자를 함께 써 보세요"
+        } else {
+            "적에게 준 피해가 부족했어요. 딜량이 높은 수호자를 더 소환해 보세요"
         }
     }
 
@@ -1069,6 +1099,8 @@ class BattleScene(
         uiTextPaint.textSize = 40f
         val fm = uiTextPaint.fontMetrics
         g.text("스테이지 나가기", resultExit.centerX(), resultExit.centerY() - (fm.ascent + fm.descent) / 2f, uiTextPaint, shadow = true)
+
+        graph?.draw(g)
     }
 
     // "아이콘 +개수" 한 줄 (가운데 정렬)
@@ -1407,6 +1439,7 @@ class BattleScene(
 
     override fun onTouch(action: Int, x: Float, y: Float) {
         if (result != null) {
+            graph?.onTouch(action, x, y)
             if (resultExitArea.onTouch(action, x, y)) onBack()
             return
         }
@@ -1514,6 +1547,8 @@ class BattleScene(
         const val TIGER_HIT_OFFSET = 100f
         const val MERMAID_HEIGHT = 260f
         const val MERMAID_HIT_OFFSET = 40f
+        const val RESULT_LEFT = 44f         // 결과 화면: 왼쪽 패널(승패/보상)의 왼쪽 여백과 가로
+        const val RESULT_W = 460f
         const val RESCUE_EXTRA_H = 100f     // 수호자를 구출하는 클리어 결과 팝업이 더 길어지는 높이
 
         // 물방울: 닿으면 BUBBLE_SLOW_CHANCE 확률로 BUBBLE_SLOW_SECONDS 동안 BUBBLE_SLOW_MUL배 속도(이동/공격)가 된다.
