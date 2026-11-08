@@ -61,8 +61,8 @@ class GachaScene(private val onBack: () -> Unit) : Scene {
         RectF(l * WORLD_WIDTH, t * WORLD_HEIGHT, r * WORLD_WIDTH, b * WORLD_HEIGHT)
 
     // 배경 그림에 그려진 두 버튼의 위치
-    private val singleRect = ratio(0.505f, 0.780f, 0.733f, 0.908f)
-    private val fiveRect = ratio(0.747f, 0.778f, 0.972f, 0.908f)
+    private val singleRect = ratio(0.505f, 0.780f, 0.733f, 0.935f)
+    private val fiveRect = ratio(0.747f, 0.778f, 0.972f, 0.935f)
     private val singleArea = PressArea { x, y -> singleRect.contains(x, y) }
     private val fiveArea = PressArea { x, y -> fiveRect.contains(x, y) }
 
@@ -82,8 +82,8 @@ class GachaScene(private val onBack: () -> Unit) : Scene {
         Assets.bitmap(R.drawable.interface_button_back), MARGIN + BACK_SIZE / 2f, MARGIN + BACK_SIZE / 2f, BACK_SIZE
     ) { onBack() }
 
-    private val hud = CurrencyHud(listOf(Currency.PEARL), WORLD_WIDTH - MARGIN - CurrencyHud.widthFor(1), MARGIN)
-    private var toastTime = 0f   // "진주가 부족합니다" 안내 남은 시간
+    private val hud = CurrencyHud(listOf(Currency.BOTTLE, Currency.PEARL), WORLD_WIDTH - MARGIN - CurrencyHud.widthFor(2), MARGIN)
+    private var toastTime = 0f   // "진주나 편지가 부족합니다" 안내 남은 시간
     private val toastBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(4, 24, 44) }
     private val toastRect = RectF(WORLD_WIDTH / 2f - 190f, 300f, WORLD_WIDTH / 2f + 190f, 364f)
 
@@ -144,7 +144,7 @@ class GachaScene(private val onBack: () -> Unit) : Scene {
 
     // 진주가 모자라면 팝업을 열지 않고 안내만 띄운다.
     private fun openConfirm(count: Int) {
-        if (PlayerData.amount(Currency.PEARL) < costOf(count)) {
+        if (!PlayerData.canPayGacha(count, costOf(count))) {
             toastTime = TOAST_SECONDS
             return
         }
@@ -155,7 +155,7 @@ class GachaScene(private val onBack: () -> Unit) : Scene {
 
     // 확인을 누르면 진주를 쓰고 결과를 정해 소환 연출을 시작한다. (뽑기 캐릭터 중에서 같은 확률로 뽑는다.)
     private fun startSummon() {
-        if (!PlayerData.spend(Currency.PEARL, costOf(pendingCount))) {
+        if (!PlayerData.payGacha(pendingCount, costOf(pendingCount))) {
             phase = Phase.IDLE
             toastTime = TOAST_SECONDS
             return
@@ -442,8 +442,23 @@ class GachaScene(private val onBack: () -> Unit) : Scene {
         g.circle(WORLD_WIDTH / 2f, WORLD_HEIGHT / 2f, r, addStroke)
     }
 
+    // 버튼 그림에는 진주 값이 그려져 있다. 유리병 편지로 낼 수 있으면 값 칸을 덮고 편지 아이콘과 장수를 보여 준다.
+    private fun drawBottleCost(g: Gfx, l: Float, r: Float, color: Int, count: Int) {
+        if (!PlayerData.paysWithBottle(count)) return
+        fillPaint.color = color
+        fillPaint.alpha = 255
+        dst.set(l, 698f, r, 734f)
+        g.roundRect(dst, 18f, fillPaint)
+        CurrencyIcon.draw(g, Currency.BOTTLE, l + 30f, 716f, 15f)
+        drawText(g, count.toString(), (l + r) / 2f + 14f, 716f, 30f, Color.WHITE, false)
+    }
+
     // 두 버튼 테두리가 은은하게 반짝이고, 누르는 동안 어두워진다.
     private fun drawButtonFeedback(g: Gfx) {
+        if (phase == Phase.IDLE || phase == Phase.CONFIRM) {
+            drawBottleCost(g, 957f, 1096f, Color.rgb(0, 63, 148), 1)
+            drawBottleCost(g, 1342f, 1483f, Color.rgb(118, 6, 92), 5)
+        }
         if (phase == Phase.IDLE || phase == Phase.CONFIRM) {
             val pulse = 0.5f + 0.5f * sin(time * 2f * PI.toFloat() / 1.8f)
             glowPaint.alpha = alpha(0.15f + 0.4f * pulse)
@@ -461,7 +476,7 @@ class GachaScene(private val onBack: () -> Unit) : Scene {
         val a = min(1f, toastTime / 0.4f)   // 마지막 0.4초 동안 사라진다.
         toastBg.alpha = alpha(0.75f * a)
         g.roundRect(toastRect, 32f, toastBg)
-        drawText(g, "진주가 부족합니다", toastRect.centerX(), toastRect.centerY(), 36f, withAlpha(Color.WHITE, alpha(a)), false)
+        drawText(g, "진주나 편지가 부족합니다", toastRect.centerX(), toastRect.centerY(), 36f, withAlpha(Color.WHITE, alpha(a)), false)
     }
 
     // ───────── 확인 팝업 ─────────
@@ -489,8 +504,9 @@ class GachaScene(private val onBack: () -> Unit) : Scene {
 
         drawText(g, "${pendingCount}회 뽑기", popRect.centerX(), popRect.top + 70f, 54f, Color.rgb(255, 225, 130), true)
         drawText(g, "수호자를 뽑으시겠습니까?", popRect.centerX(), popRect.top + 135f, 40f, Color.WHITE, false)
-        CurrencyIcon.draw(g, Currency.PEARL, popRect.centerX() - 62f, popRect.top + 205f, 20f)
-        drawText(g, costOf(pendingCount).toString(), popRect.centerX() + 20f, popRect.top + 205f, 40f, Color.WHITE, true)
+        val bottle = PlayerData.paysWithBottle(pendingCount)   // 유리병 편지가 있으면 편지로 낸다.
+        CurrencyIcon.draw(g, if (bottle) Currency.BOTTLE else Currency.PEARL, popRect.centerX() - 62f, popRect.top + 205f, 20f)
+        drawText(g, (if (bottle) pendingCount else costOf(pendingCount)).toString(), popRect.centerX() + 20f, popRect.top + 205f, 40f, Color.WHITE, true)
 
         drawPopButton(g, cancelRect, "취소", Color.rgb(60, 82, 118), cancelArea.pressed)
         drawPopButton(g, okRect, "확인", Color.rgb(30, 150, 195), okArea.pressed)
@@ -633,6 +649,7 @@ class GachaScene(private val onBack: () -> Unit) : Scene {
     )
 
     override fun onTouch(action: Int, x: Float, y: Float) {
+        hud.onTouch(action, x, y)
         when (phase) {
             Phase.IDLE -> {
                 back.onTouch(action, x, y)

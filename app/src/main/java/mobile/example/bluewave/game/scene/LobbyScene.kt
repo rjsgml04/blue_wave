@@ -21,6 +21,9 @@ import mobile.example.bluewave.game.component.CurrencyHud
 import mobile.example.bluewave.game.component.StaminaHud
 import mobile.example.bluewave.game.component.PressArea
 import mobile.example.bluewave.game.data.Currency
+import mobile.example.bluewave.game.data.DailyData
+import mobile.example.bluewave.game.data.Merchant
+import mobile.example.bluewave.game.component.Ui
 
 // 로비. 오른쪽에 메뉴 4개, 왼쪽에 물고기/해파리/기포/비치볼 연출이 있다.
 // "탐사개시" -> onExplore, "수호자 강화" -> onUpgrade, "수호자 뽑기" -> onGacha. (편성은 "준비 중" 안내만)
@@ -28,7 +31,11 @@ import mobile.example.bluewave.game.data.Currency
 class LobbyScene(
     private val onExplore: () -> Unit,
     private val onUpgrade: () -> Unit,
-    private val onGacha: () -> Unit
+    private val onGacha: () -> Unit,
+    private val onJournal: () -> Unit,
+    private val onBounty: () -> Unit,
+    private val onSort: () -> Unit,
+    private val onShop: () -> Unit
 ) : Scene {
 
     private val bg = Assets.bitmap(R.drawable.background_lobby)
@@ -38,6 +45,23 @@ class LobbyScene(
     private val hud = CurrencyHud(listOf(Currency.PEARL, Currency.CORAL), 36f, 36f)
     // 행동력은 재화 칸 오른쪽 옆 (같은 줄)
     private val staminaHud = StaminaHud(36f + CurrencyHud.widthFor(2) + 20f, 31f)
+    // 둘째 줄: 유리병 편지(뽑기 재화)와 정화 조각(10개가 모이면 편지 1장)
+    private val hud2 = CurrencyHud(listOf(Currency.BOTTLE, Currency.SHARD), 36f, 112f)
+
+    // 하루 수급처 4곳의 단추 (왼쪽 위 재화 아래). 받을 게 있으면 빨간 점, 문어 상인이 와 있으면 빛난다.
+    private class DailyButton(val label: String, val baseCx: Float, val onClick: () -> Unit) {
+        var cx = TAB_X   // 탭에서 펼쳐지는 중의 현재 위치
+        var open = false  // 펼쳐진 상태에서만 눌린다.
+        val area = PressArea { x, y -> open && hypot(x - cx, DAILY_Y - y) <= DAILY_R + 8f }
+    }
+    private val tabArea = PressArea { x, y -> hypot(x - TAB_X, DAILY_Y - y) <= TAB_R + 10f }
+    private var dailyAmt = if (dailyOpen) 1f else 0f   // 펼침 정도 (0 접힘 ~ 1 펼침)
+    private val dailyButtons = listOf(
+        DailyButton("바다 일지", DAILY_X0, { onJournal() }),
+        DailyButton("수배서", DAILY_X0 + DAILY_GAP, { onBounty() }),
+        DailyButton("분류 게임", DAILY_X0 + 2 * DAILY_GAP, { onSort() }),
+        DailyButton("문어 상인", DAILY_X0 + 3 * DAILY_GAP, { onShop() })
+    )
 
     // ───────── 메뉴 ─────────
 
@@ -159,6 +183,11 @@ class LobbyScene(
 
     override fun update(dt: Float) {
         time += dt
+        dailyAmt += ((if (dailyOpen) 1f else 0f) - dailyAmt) * min(1f, dt * 12f)
+        for (b in dailyButtons) {
+            b.cx = TAB_X + (b.baseCx - TAB_X) * dailyAmt
+            b.open = dailyAmt > 0.9f
+        }
         staminaHud.update(dt)
         if (toastTime > 0f) toastTime -= dt
 
@@ -231,8 +260,10 @@ class LobbyScene(
         for (j in jellies) drawJelly(g, j)
         for (f in fishes) drawFish(g, f)
         drawBall(g)
-        hud.draw(g)
         staminaHud.draw(g)
+        drawDailyButtons(g)
+        hud.draw(g)
+        hud2.draw(g)   // 말풍선이 다른 단추 위에 보이도록 마지막에 그린다.
         drawMenuFeedback(g)
     }
 
@@ -316,6 +347,50 @@ class LobbyScene(
         g.oval(bodyRect, shinePaint)
     }
 
+    private fun drawDailyButtons(g: Gfx) {
+        val merchant = DailyData.merchantNow()
+        drawTab(g, merchant != null)
+        if (dailyAmt < 0.02f) return
+        for ((i, b) in dailyButtons.withIndex()) {
+            val k = if (b.area.pressed) 0.92f else 1f
+            g.save()
+            g.scale(dailyAmt, dailyAmt, b.cx, DAILY_Y)   // 탭에서 튀어나오듯 커진다.
+            Ui.circle(g, b.cx, DAILY_Y, DAILY_R * k + 4f, Color.argb(190, 0, 30, 60))
+            val icon = when (i) {
+                0 -> R.drawable.interface_journal_clam_half
+                1 -> R.drawable.interface_bounty_stamp
+                2 -> R.drawable.interface_sort_bin_plastic
+                else -> if (merchant == Merchant.PIRATE) R.drawable.interface_octopus_pirate_portrait else R.drawable.interface_octopus_merchant_portrait
+            }
+            if (i == 3 && merchant != null) g.glow(b.cx, DAILY_Y, DAILY_R * 1.7f, Color.argb((80 + 60 * sin(time * 4f)).toInt(), 255, 210, 100))
+            Ui.image(g, icon, b.cx, DAILY_Y, (DAILY_R * 1.55f) * k, (DAILY_R * 1.55f) * k)
+            val alert = when (i) {
+                0 -> !DailyData.journalClaimedToday()
+                1 -> DailyData.bountyAlert()
+                2 -> false
+                else -> merchant != null
+            }
+            if (alert) Ui.alertDot(g, b.cx + DAILY_R * 0.8f, DAILY_Y - DAILY_R * 0.8f)
+            Ui.text(g, b.label, b.cx, DAILY_Y + DAILY_R + 24f, 24f)
+            g.restore()
+        }
+    }
+
+    // 접고 펴는 탭. 접혀 있을 때 받을 게 있으면 빨간 점이 뜬다.
+    private fun drawTab(g: Gfx, merchant: Boolean) {
+        val k = if (tabArea.pressed) 0.92f else 1f
+        Ui.circle(g, TAB_X, DAILY_Y, TAB_R * k + 4f, Color.argb(200, 0, 30, 60))
+        Ui.circle(g, TAB_X, DAILY_Y, TAB_R * k - 2f, Color.argb(230, 30, 130, 170))
+        // 화살표: 펼쳐지면 왼쪽(접기), 접히면 오른쪽(펴기)
+        val d = if (dailyOpen) -1f else 1f
+        Ui.line(g, TAB_X - 7f * d, DAILY_Y - 14f, TAB_X + 7f * d, DAILY_Y, 7f, Color.WHITE)
+        Ui.line(g, TAB_X + 7f * d, DAILY_Y, TAB_X - 7f * d, DAILY_Y + 14f, 7f, Color.WHITE)
+        if (!dailyOpen) {
+            val alert = !DailyData.journalClaimedToday() || DailyData.bountyAlert() || merchant
+            if (alert) Ui.alertDot(g, TAB_X + TAB_R * 0.75f, DAILY_Y - TAB_R * 0.75f)
+        }
+    }
+
     private fun drawMenuFeedback(g: Gfx) {
         // 탐사개시: 주황 테두리가 깜빡인다.
         val explore = menus[0]
@@ -338,8 +413,14 @@ class LobbyScene(
     }
 
     override fun onTouch(action: Int, x: Float, y: Float) {
+        hud.onTouch(action, x, y)
+        hud2.onTouch(action, x, y)
         for (m in menus) {
             if (m.area.onTouch(action, x, y)) m.onClick()
+        }
+        if (tabArea.onTouch(action, x, y)) dailyOpen = !dailyOpen
+        for (b in dailyButtons) {
+            if (b.area.onTouch(action, x, y)) b.onClick()
         }
 
         when (action) {
@@ -373,6 +454,16 @@ class LobbyScene(
     }
 
     private companion object {
+        var dailyOpen = false   // 단추 줄이 펼쳐져 있는지 (로비를 다시 열어도 유지)
+
+        // 하루 수급처 단추 위치
+        const val DAILY_Y = 262f
+        const val DAILY_R = 54f
+        const val TAB_X = 70f
+        const val TAB_R = 30f
+        const val DAILY_X0 = 190f
+        const val DAILY_GAP = 150f
+
         // 메뉴 가로 범위(그림 비율), 안내 표시 시간
         const val MENU_LEFT = 0.585f
         const val MENU_RIGHT = 0.945f

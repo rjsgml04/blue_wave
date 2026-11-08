@@ -21,6 +21,7 @@ import mobile.example.bluewave.game.data.CastleAttack
 import mobile.example.bluewave.game.data.CharacterData
 import mobile.example.bluewave.game.data.Characters
 import mobile.example.bluewave.game.data.Currency
+import mobile.example.bluewave.game.data.DailyData
 import mobile.example.bluewave.game.data.EnemySpawn
 import mobile.example.bluewave.game.data.PlayerData
 import mobile.example.bluewave.game.data.Pose
@@ -167,6 +168,7 @@ class BattleScene(
         var taken = 0
     }
     private val contrib = LinkedHashMap<String, Stat>()
+    private var enemyKills = 0   // 이번 판에 쓰러뜨린 적 (오늘의 수배서에 전투가 끝날 때 한 번 반영한다.)
     private var graph: ContributionGraph? = null   // 결과가 나면 만든다.
 
     private var shake = 0f
@@ -580,6 +582,7 @@ class BattleScene(
         for (u in units) {   // 쓰러진 적은 조개를 남긴다. (총량까지만 쌓인다)
             if (u.hp <= 0 && u.team == Team.ENEMY && !u.structure) {
                 shells = min(shellCapacity.toFloat(), shells + u.shellReward)
+                enemyKills++
                 u.lastHitBy?.let { contrib[it]?.let { s -> s.kills++ } }   // 마지막으로 때린 수호자가 처치
             }
             if (u.hp <= 0 && u.elite) netNearbyAllies(u)
@@ -614,11 +617,14 @@ class BattleScene(
         if (units.first { it.structure && it.team == Team.ENEMY }.hp <= 0) {
             result = Result.WIN
             PlayerData.markCleared(info.id)
+            DailyData.addKills(enemyKills)
+            DailyData.addClear()
             PlayerData.add(Currency.PEARL, info.rewardPearl)
             PlayerData.add(Currency.CORAL, info.rewardCoral)
             buildGraph()
         } else if (units.first { it.structure && it.team == Team.UNIT }.hp <= 0) {
             result = Result.LOSE
+            DailyData.addKills(enemyKills)
             buildGraph()
         }
     }

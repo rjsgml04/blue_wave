@@ -479,6 +479,7 @@ class UpgradeScene(private val onBack: () -> Unit) : Scene {
     }
 
     override fun onTouch(action: Int, x: Float, y: Float) {
+        hud.onTouch(action, x, y)
         back.onTouch(action, x, y)
         if (enhanceArea.onTouch(action, x, y)) enhance()
         if (mode == TAB_GUARDIAN) {   // 수호자 탭이 아니면 등급 탭이 눌리지 않는다.

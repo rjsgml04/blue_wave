@@ -4,10 +4,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import kotlin.math.min
 
-// 재화 종류. PEARL = 뽑기 재화, CORAL = 수호자 강화 재화
+// 재화 종류. PEARL = 뽑기 재화(유료), CORAL = 수호자 강화 재화,
+// BOTTLE = 유리병 편지(무료 뽑기 재화), SHARD = 정화 조각(모든 수급처가 주는 재화, 10개가 모이면 유리병 편지 1장으로 바뀐다. 보유량은 0~9)
 enum class Currency(val label: String) {
     PEARL("진주"),
-    CORAL("산호")
+    CORAL("산호"),
+    BOTTLE("유리병 편지"),
+    SHARD("정화 조각")
 }
 
 // 기지 강화 항목. 레벨마다 전투 시작 때 적용되는 값이 달라진다. (산호로 강화)
@@ -53,6 +56,7 @@ object PlayerData {
     private const val START_CORAL = 300
 
     const val MAX_LEVEL = 10
+    const val SHARDS_PER_BOTTLE = 10
 
     // 행동력: 스테이지를 시작할 때 쓴다. 최대치까지 STAMINA_SECONDS초에 하나씩 찬다. (앱을 꺼 둔 시간도 센다.)
     const val STAMINA_MAX = 10
@@ -66,7 +70,7 @@ object PlayerData {
     fun init(context: Context) {
         prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         for (c in Currency.entries) {
-            amounts[c.ordinal] = prefs.getInt(c.name, if (c == Currency.PEARL) START_PEARL else START_CORAL)
+            amounts[c.ordinal] = prefs.getInt(c.name, when (c) { Currency.PEARL -> START_PEARL; Currency.CORAL -> START_CORAL; else -> 0 })
         }
         staminaNow = prefs.getInt("stamina", STAMINA_MAX).coerceIn(0, STAMINA_MAX)
         staminaBase = prefs.getLong("stamina_time", System.currentTimeMillis())
@@ -127,6 +131,23 @@ object PlayerData {
         amounts[c.ordinal] += n
         prefs.edit().putInt(c.name, amounts[c.ordinal]).apply()
     }
+
+    // 정화 조각을 받는다. 10개가 모일 때마다 유리병 편지 1장으로 바뀐다.
+    fun addShards(n: Int) {
+        val total = amounts[Currency.SHARD.ordinal] + n
+        amounts[Currency.SHARD.ordinal] = total % SHARDS_PER_BOTTLE
+        amounts[Currency.BOTTLE.ordinal] += total / SHARDS_PER_BOTTLE
+        prefs.edit().putInt(Currency.SHARD.name, amounts[Currency.SHARD.ordinal])
+            .putInt(Currency.BOTTLE.name, amounts[Currency.BOTTLE.ordinal]).apply()
+    }
+
+    // 뽑기 값: 유리병 편지가 뽑는 횟수만큼 있으면 편지로, 아니면 진주로 낸다.
+    fun canPayGacha(count: Int, pearlCost: Int) = amounts[Currency.BOTTLE.ordinal] >= count || amounts[Currency.PEARL.ordinal] >= pearlCost
+
+    fun paysWithBottle(count: Int) = amounts[Currency.BOTTLE.ordinal] >= count
+
+    fun payGacha(count: Int, pearlCost: Int): Boolean =
+        if (paysWithBottle(count)) spend(Currency.BOTTLE, count) else spend(Currency.PEARL, pearlCost)
 
     // 모자라면 아무것도 하지 않고 false
     fun spend(c: Currency, n: Int): Boolean {

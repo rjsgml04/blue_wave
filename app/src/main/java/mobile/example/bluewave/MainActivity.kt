@@ -13,10 +13,15 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import mobile.example.bluewave.game.core.Assets
 import mobile.example.bluewave.game.core.GameView
+import mobile.example.bluewave.game.data.DailyData
 import mobile.example.bluewave.game.data.PlayerData
 import mobile.example.bluewave.game.data.StageInfo
 import mobile.example.bluewave.game.scene.BattleScene
+import mobile.example.bluewave.game.scene.BountyScene
 import mobile.example.bluewave.game.scene.GachaScene
+import mobile.example.bluewave.game.scene.JournalScene
+import mobile.example.bluewave.game.scene.OctopusShopScene
+import mobile.example.bluewave.game.scene.SortGameScene
 import mobile.example.bluewave.game.scene.LobbyScene
 import mobile.example.bluewave.game.scene.StageSelectScene
 import mobile.example.bluewave.game.scene.TitleScene
@@ -37,6 +42,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Assets.init(this)
         PlayerData.init(this)
+        DailyData.init(this)
 
         gameView = GameView(this)
         setContentView(gameView)
@@ -55,7 +61,13 @@ class MainActivity : ComponentActivity() {
     private fun showLobby() {
         stopBackgroundMusic()
         gameView.changeScene {
-            LobbyScene(onExplore = { showStageSelect() }, onUpgrade = { showUpgrade() }, onGacha = { showGacha() })
+            LobbyScene(
+                onExplore = { showStageSelect() }, onUpgrade = { showUpgrade() }, onGacha = { showGacha() },
+                onJournal = { gameView.changeScene { JournalScene(onBack = { showLobby() }) } },
+                onBounty = { gameView.changeScene { BountyScene(onBack = { showLobby() }) } },
+                onSort = { gameView.changeScene { SortGameScene(onBack = { showLobby() }) } },
+                onShop = { gameView.changeScene { OctopusShopScene(onBack = { showLobby() }) } }
+            )
         }
     }
 
