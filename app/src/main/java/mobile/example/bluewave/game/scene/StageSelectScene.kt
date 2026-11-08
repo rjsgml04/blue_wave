@@ -66,6 +66,13 @@ class StageSelectScene(
         dx * dx + dy * dy <= 1f
     }
 
+    // 1-3 블록 터치 영역
+    private val block13 = PressArea { x, y ->
+        val dx = (x - BLOCK13_X) / BLOCK13_RX
+        val dy = (y - BLOCK13_Y) / BLOCK13_RY
+        dx * dx + dy * dy <= 1f
+    }
+
     // 2-1 블록 터치 영역 (둘째 페이지)
     private val block21 = PressArea { x, y ->
         val dx = (x - BLOCK21_X) / BLOCK21_RX
@@ -233,6 +240,7 @@ class StageSelectScene(
         if (page == 0 && pos == 0f) {
             if (block11.onTouch(action, x, y)) tryOpen(Stages.stage1_1)
             if (block12.onTouch(action, x, y)) tryOpen(Stages.stage1_2)
+            if (block13.onTouch(action, x, y)) tryOpen(Stages.stage1_3)
         } else if (page == 1 && pos == 1f) {
             if (block21.onTouch(action, x, y)) tryOpen(Stages.stage2_1)
         }
@@ -254,6 +262,12 @@ class StageSelectScene(
         const val BLOCK12_Y = 558f
         const val BLOCK12_RX = 150f
         const val BLOCK12_RY = 88f
+
+        // 1-3 블록 (배경 그림의 1-3 발판 자리)
+        const val BLOCK13_X = 971f
+        const val BLOCK13_Y = 345f
+        const val BLOCK13_RX = 150f
+        const val BLOCK13_RY = 88f
 
         // 2-1 블록 (둘째 페이지, 배경 그림의 2-1 발판 자리)
         const val BLOCK21_X = 992f

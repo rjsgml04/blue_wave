@@ -107,8 +107,12 @@ class BattleScene(
         val halfWidth: Float = 0f,   // 요새의 가로 반폭 (사거리를 가장자리 기준으로 재기 위함)
         val shellReward: Int = 0,    // 쓰러졌을 때 아군이 얻는 조개 (적만)
         val elite: Boolean = false,  // 정예 적 (보라색 오라)
-        val drawHeight: Float = NET_HEIGHT   // 적 그림을 그리는 높이
+        val drawHeight: Float = NET_HEIGHT,  // 적 그림을 그리는 높이
+        val death: List<Int> = emptyList(),  // 쓰러질 때 보여 줄 그림 (없으면 바로 사라진다.)
+        val plodFps: Float = 0f              // 0보다 크면 뚜벅뚜벅 걷는다.
     ) {
+        // 한 걸음(그림 3컷)의 진행도 0~1. 발을 디딜 때 0, 한가운데 0.5
+        val stepFrac: Float get() = (age * plodFps / 3f) % 1f
         var hp = stats.maxHp
         var pose = Pose.MOVE
         var poseTime = 0f        // 현재 포즈가 된 뒤 흐른 시간
@@ -126,6 +130,7 @@ class BattleScene(
         var knockDistance = 0f   // 이번에 밀려나는 거리
         var hitIndex = 0         // 이번 공격에서 낸 타수
         var stepPhase = 0f       // 걸음 진행도 (걸은 거리에 비례, 1 = 한 걸음)
+        var deathTime = 0f       // 쓰러진 뒤 흐른 시간 (쓰러지는 동작을 보여 주는 동안만 쓴다.)
         var motion: UnitMotion? = null   // 모션이 있는 유닛(창기사, 물고기, 워 타이거, 인어)은 포즈 대신 이 모션이 동작과 이펙트를 맡는다.
 
         // 포즈 전환을 부드럽게 잇는 값
@@ -181,6 +186,14 @@ class BattleScene(
         add(BattleUnit(Team.UNIT, "ally_tower", emptyMap(), emptyMap(), towerStats(PlayerData.castleHp()), allyRect.centerX(), true, allyRect.width() / 2f))
         add(BattleUnit(Team.ENEMY, "enemy_castle", emptyMap(), emptyMap(), towerStats(info.enemyCastleHp), enemyRect.centerX(), true, enemyRect.width() / 2f))
     }
+    private val corpses = ArrayList<BattleUnit>()   // 쓰러지는 동작을 보여 주는 중인 적
+
+    // 녹슨 드럼통의 기름 뿌리기: 앞으로 튀는 기름방울과, 떨어진 자리에 번지는 기름 자국
+    private class OilDrop(var x: Float, var y: Float, var vx: Float, var vy: Float, val r: Float) { var life = 0f }
+    private class OilSplat(val x: Float, val rx: Float, var age: Float)   // age < 0 이면 아직 안 번졌다.
+    private val oilDrops = ArrayList<OilDrop>()
+    private val oilSplats = ArrayList<OilSplat>()
+    private val oilPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val spawnTimers = FloatArray(info.spawns.size) { info.spawns[it].firstDelay }   // 등장 규칙별 남은 시간
     private val allyCastle = units[0]
     private val enemyCastleUnit = units[1]
@@ -330,7 +343,7 @@ class BattleScene(
 
     private fun spawnEnemy(s: EnemySpawn) {
         val e = s.enemy
-        units.add(BattleUnit(Team.ENEMY, e.id, e.frames, emptyMap(), e.stats.scaled(s.statScale), enemyRect.left, shellReward = e.shellReward, elite = e.elite, drawHeight = e.drawHeight))
+        units.add(BattleUnit(Team.ENEMY, e.id, e.frames, e.anchorX, e.stats.scaled(s.statScale), enemyRect.left, shellReward = e.shellReward, elite = e.elite, drawHeight = e.drawHeight, death = e.death, plodFps = e.plodFps))
     }
 
     // 조개 충전과 소환 쿨타임. 쿨타임이 끝나는 순간 칸이 한 번 반짝인다.
@@ -371,10 +384,17 @@ class BattleScene(
         }
     }
 
-    private fun speedOf(u: BattleUnit) = when {
+    private fun speedOf(u: BattleUnit): Float = plodPulse(u) * when {
         u.slowTime > 0f -> LIGHTNING_SLOW_SPEED                       // 번개: 거의 멈춘다.
         u.bubbleSlowTime > 0f -> u.stats.speed * BUBBLE_SLOW_MUL      // 물방울: 절반 속도
         else -> u.stats.speed
+    }
+
+    // 뚜벅뚜벅 걷는 적은 발을 디딜 때 멈칫하고 걸음 가운데에서 가장 빠르다.
+    private fun plodPulse(u: BattleUnit): Float {
+        if (u.plodFps <= 0f || u.pose != Pose.MOVE) return 1f
+        val s = sin(u.stepFrac * PI.toFloat())
+        return 0.2f + 0.8f * s * s
     }
 
     // 쿨타임이 끝났고 조개가 충분하면 조개를 쓰고 소환한다.
@@ -587,10 +607,19 @@ class BattleScene(
             }
             if (u.hp <= 0 && u.elite) netNearbyAllies(u)
         }
+        for (u in units) if (u.hp <= 0 && !u.structure && u.death.isNotEmpty()) {   // 쓰러지는 동작이 있는 적은 그 자리에서 한 번 보여 준다.
+            u.pose = Pose.RECOVER
+            u.lookX = 0f
+            u.lookLean = 0f
+            corpses.add(u)
+        }
         units.removeAll { it.hp <= 0 && !it.structure }   // 체력이 다한 유닛은 사라진다. (요새는 남는다.)
+        for (c in corpses) c.deathTime += dt
+        corpses.removeAll { it.deathTime >= DEATH_TOTAL + DEATH_FADE }
 
         knightFx.update(dt * SpearKnightMotion.DEMO_SPEED)
         updateBubbles(dt)
+        updateOil(dt)
         shake = 0f
         flash = 0f
         for (u in units) u.motion?.let {
@@ -598,6 +627,65 @@ class BattleScene(
             flash = max(flash, it.flash)
         }
         checkResult()
+    }
+
+    // 드럼통이 기름을 뿌린다: 몸 앞(윗구멍)에서 대상 쪽으로 방울이 포물선을 그리며 날고, 대상 발치에 큰 기름 자국이 번진다.
+    private fun spawnOil(u: BattleUnit) {
+        val sx = u.x + u.dir * 70f
+        val sy = GROUND_Y + 30f - u.drawHeight * 0.75f
+        val tx = u.target?.x ?: (u.x + u.dir * u.stats.range)
+        val dist = abs(tx - sx).coerceIn(140f, 420f)
+        repeat(26) {
+            val flight = 0.8f
+            val vx = u.dir * dist * (0.55f + Math.random().toFloat() * 0.7f) / flight
+            val vy = -(180f + Math.random().toFloat() * 260f)
+            oilDrops.add(OilDrop(sx + u.dir * Math.random().toFloat() * 30f, sy + (Math.random().toFloat() - 0.5f) * 36f, vx, vy, 5f + Math.random().toFloat() * 11f))
+        }
+        oilSplats.add(OilSplat(tx, 95f, -0.35f))
+    }
+
+    private fun updateOil(dt: Float) {
+        val ground = GROUND_Y + 28f
+        for (d in oilDrops) {
+            d.life += dt
+            d.vy += OIL_GRAVITY * dt
+            d.x += d.vx * dt
+            d.y += d.vy * dt
+            if (d.y >= ground && oilSplats.size < 40) {
+                oilSplats.add(OilSplat(d.x, 12f + d.r * 1.6f, 0f))
+                d.life = 99f
+            }
+        }
+        oilDrops.removeAll { it.life > 2f }
+        for (s in oilSplats) s.age += dt
+        oilSplats.removeAll { it.age > OIL_SPLAT_SECONDS }
+    }
+
+    // 바닥에 번진 기름 자국 (유닛 뒤에 깐다.)
+    private fun drawOilSplats(g: Gfx) {
+        val y = GROUND_Y + 30f
+        for (s in oilSplats) {
+            if (s.age < 0f) continue
+            val grow = min(1f, s.age / 0.18f)
+            val fade = 1f - (s.age / OIL_SPLAT_SECONDS).let { it * it }
+            val rx = s.rx * (0.4f + 0.6f * grow)
+            val ry = rx * 0.26f
+            oilPaint.color = Color.argb((215 * fade).toInt(), 22, 18, 28)
+            g.oval(s.x - rx, y - ry, s.x + rx, y + ry, oilPaint)
+            oilPaint.color = Color.argb((110 * fade).toInt(), 110, 90, 150)   // 기름 위의 무지갯빛 번들거림
+            g.oval(s.x - rx * 0.55f, y - ry * 0.7f, s.x + rx * 0.2f, y - ry * 0.1f, oilPaint)
+        }
+    }
+
+    // 날아가는 기름방울 (유닛 앞에 그린다.)
+    private fun drawOilDrops(g: Gfx) {
+        for (d in oilDrops) {
+            if (d.life > 1.9f) continue
+            oilPaint.color = Color.rgb(20, 16, 26)
+            g.circle(d.x, d.y, d.r, oilPaint)
+            oilPaint.color = Color.argb(170, 190, 200, 235)
+            g.circle(d.x - d.r * 0.3f, d.y - d.r * 0.3f, d.r * 0.3f, oilPaint)
+        }
     }
 
     // 정예 적이 쓰러지면 주변 아군이 그물에 묶인다.
@@ -677,7 +765,8 @@ class BattleScene(
             }
             return frames[min(frames.size - 1, (u.poseTime / seconds * frames.size).toInt())]
         }
-        return frames[(u.age * (if (pose == Pose.MOVE) MOVE_FPS else IDLE_FPS)).toInt() % frames.size]
+        val fps = if (pose == Pose.MOVE) (if (u.plodFps > 0f) u.plodFps else MOVE_FPS) else IDLE_FPS
+        return frames[(u.age * fps).toInt() % frames.size]
     }
 
     // 두 유닛 사이의 거리 (요새는 가장자리 기준)
@@ -803,6 +892,7 @@ class BattleScene(
             Pose.WINDUP -> if (u.poseTime >= (if (u.hitIndex > 0) COMBO_WINDUP_SECONDS else WINDUP_SECONDS)) {
                 setPose(u, Pose.ATTACK)
                 strike(u)   // 이 순간 피해
+                if (u.id == "rust_drum") spawnOil(u)
             }
             Pose.ATTACK -> if (u.poseTime >= ATTACK_SECONDS) {
                 setPose(u, if (u.hitIndex < u.stats.attackHits) Pose.WINDUP else Pose.RECOVER)
@@ -851,7 +941,10 @@ class BattleScene(
     }
 
     private fun drawUnits(g: Gfx) {
+        drawOilSplats(g)
+        for (c in corpses) drawCorpse(g, c)
         for (u in units) if (!u.structure) drawUnit(g, u)   // 요새는 drawTower로 그린다.
+        drawOilDrops(g)
         for (u in units) if (!u.structure) drawSlowMark(g, u)
         drawBubbles(g)
         knightFx.draw(g)
@@ -905,18 +998,24 @@ class BattleScene(
         drawPanelBox(g, boxRect, 14f, accent)
         uiTextPaint.textAlign = Paint.Align.CENTER
         uiTextPaint.textSize = 24f
+        uiTextPaint.textAlign = Paint.Align.LEFT
+        uiTextPaint.color = accent
+        g.text(label, r.left + 18f, r.top + 26f, uiTextPaint, shadow = true)
+        uiTextPaint.textAlign = Paint.Align.RIGHT
         uiTextPaint.color = Color.WHITE
-        g.text("${max(0, c.hp)} / ${c.stats.maxHp}", boxRect.centerX(), boxRect.top + 26f, uiTextPaint, shadow = true)
-        val l = boxRect.left + 12f
-        val r = boxRect.right - 12f
+        g.text("${max(0, c.hp)} / ${c.stats.maxHp}", r.right - 18f, r.top + 26f, uiTextPaint, shadow = true)
+        val l = r.left + 14f
+        val rr = r.right - 14f
+        val top = r.bottom - 22f
         uiPaint.style = Paint.Style.FILL
-        uiPaint.color = Color.argb(160, 0, 0, 0)
-        g.roundRect(l, boxRect.bottom - 14f, r, boxRect.bottom - 7f, 3.5f, uiPaint)
-        val ratio = (c.hp.toFloat() / c.stats.maxHp).coerceIn(0f, 1f)
+        uiPaint.color = Color.argb(170, 0, 0, 0)
+        g.roundRect(l, top, rr, top + 11f, 5.5f, uiPaint)
         if (ratio > 0f) {
-            uiPaint.color = accent
-            g.roundRect(l, boxRect.bottom - 14f, l + (r - l) * ratio, boxRect.bottom - 7f, 3.5f, uiPaint)
+            val low = ratio <= 0.3f
+            uiPaint.color = if (low) Color.rgb(255, (70 + 70 * (0.5f + 0.5f * sin(time * 9f))).toInt(), 60) else accent
+            g.roundRect(l, top, l + (rr - l) * ratio, top + 11f, 5.5f, uiPaint)
         }
+        uiTextPaint.textAlign = Paint.Align.CENTER
     }
 
     // 공통 패널: 반투명 남색 바탕 + 위쪽 밝은 띠 + 테두리
@@ -1006,12 +1105,33 @@ class BattleScene(
         }
     }
 
+    // 쓰러지는 적: 그림이 차례로 넘어가고(앞뒤 그림은 섞는다.), 끝까지 간 뒤 서서히 사라진다.
+    private fun drawCorpse(g: Gfx, u: BattleUnit) {
+        val n = u.death.size
+        var i = 0
+        var start = 0f
+        while (i < n - 1 && u.deathTime >= start + DEATH_STEPS[min(i, DEATH_STEPS.lastIndex)]) {
+            start += DEATH_STEPS[min(i, DEATH_STEPS.lastIndex)]
+            i++
+        }
+        val fade = if (u.deathTime > DEATH_TOTAL) 1f - (u.deathTime - DEATH_TOTAL) / DEATH_FADE else 1f
+        val a = (255 * fade.coerceIn(0f, 1f)).toInt()
+        drawFrame(g, u, u.death[i], a)
+        if (i < n - 1) {
+            val len = DEATH_STEPS[min(i, DEATH_STEPS.lastIndex)]
+            val k = ((u.deathTime - start) / len - 0.5f) / 0.5f   // 컷의 뒤쪽 절반에서 다음 그림이 겹쳐 나온다.
+            if (k > 0f) drawFrame(g, u, u.death[i + 1], (a * k.coerceIn(0f, 1f)).toInt())
+        }
+    }
+
     private fun drawFrame(g: Gfx, u: BattleUnit, frame: Int, alpha: Int) {
         val bmp = Assets.bitmap(frame)
         // 배율은 걷기 그림 높이 기준으로 모든 포즈에 똑같이 쓴다. (그림마다 크기가 다르다)
         val ref = Assets.bitmap(u.frames.getValue(Pose.MOVE).first())
         val height = if (u.team == Team.UNIT) ALLY_HEIGHT else u.drawHeight
-        val bottom = GROUND_Y + if (u.team == Team.UNIT) 20f else 30f
+        // 뚜벅뚜벅: 걸음 가운데에서 몸이 살짝 들렸다가 발을 디디며 내려앉는다.
+        val stomp = if (u.plodFps > 0f && u.pose == Pose.MOVE) 7f * sin(u.stepFrac * PI.toFloat()) else 0f
+        val bottom = GROUND_Y + (if (u.team == Team.UNIT) 20f else 30f) - stomp
         val s = height / ref.height
         val ax = u.anchors[frame] ?: (bmp.width / 2f)
         // 대기 중에는 숨 쉬듯 발 기준으로 늘었다 줄어든다.
@@ -1515,6 +1635,11 @@ class BattleScene(
         const val RUN_TILT = 6.5f           // 달리는 적이 앞으로 기울이는 각도 (도)
 
         const val ALLY_HEIGHT = 170f
+        val DEATH_STEPS = floatArrayOf(0.14f, 0.16f, 0.18f, 0.22f, 0.26f, 0.36f)   // 쓰러지는 그림별 시간(초)
+        val DEATH_TOTAL = DEATH_STEPS.sum() + 0.5f   // 마지막 그림에서 잠깐 머문다.
+        const val DEATH_FADE = 0.5f
+        const val OIL_GRAVITY = 900f          // 기름방울이 떨어지는 가속
+        const val OIL_SPLAT_SECONDS = 2.2f    // 기름 자국이 남아 있는 시간
         const val IDLE_FPS = 4f             // 대기 프레임 전환 속도
         const val MOVE_FPS = 8f             // 걷기 프레임 전환 속도
         const val ALLY_STOP_GAP = 80f       // 적 요새 왼쪽에서 이만큼 떨어져 멈춤

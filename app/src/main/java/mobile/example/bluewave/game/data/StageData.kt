@@ -40,7 +40,7 @@ class StageInfo(
         .map { EnemyPreview(it.name, it.frames.getValue(Pose.IDLE).first()) }
 }
 
-// 스테이지 목록. 지금은 1-1, 1-2가 있다.
+// 스테이지 목록. 1-1, 1-2, 1-3, 2-1이 있다.
 object Stages {
     // 1-1: 폐그물만 나온다. 시작하자마자 한 마리, 이후 30초마다 한 마리.
     val stage1_1 = StageInfo(
@@ -71,7 +71,24 @@ object Stages {
         requires = "1-1"
     )
 
-    // 2-1: 1-2를 클리어해야 열린다. 클리어하면 창기사를 구출한다. (적은 지금까지 나온 3종을 더 강하게 세운다.)
+    // 1-3: 녹슨 드럼통이 처음 나온다. 느리지만 단단해서 딜량이 필요하다. 1-2를 클리어해야 열린다.
+    val stage1_3 = StageInfo(
+        id = "1-3",
+        subtitle = "녹슨 드럼통",
+        hint = "느리지만 아주 단단한 녹슨 드럼통이 나타났다!",
+        battleBackground = R.drawable.background_battle_stage_1,
+        enemyCastleHp = 1000,
+        spawns = listOf(
+            EnemySpawn(Enemies.netBall, firstDelay = 0f, interval = 22f, statScale = 1.15f),
+            EnemySpawn(Enemies.vinylJelly, firstDelay = 12f, interval = 22f, statScale = 1.15f),
+            EnemySpawn(Enemies.rustDrum, firstDelay = 18f, interval = 40f)
+        ),
+        rewardPearl = 180,
+        rewardCoral = 100,
+        requires = "1-2"
+    )
+
+    // 2-1: 1-3을 클리어해야 열린다. 클리어하면 창기사를 구출한다. (적은 지금까지 나온 3종을 더 강하게 세운다.)
     val stage2_1 = StageInfo(
         id = "2-1",
         subtitle = "가라앉은 난파선",
@@ -85,11 +102,11 @@ object Stages {
         ),
         rewardPearl = 200,
         rewardCoral = 120,
-        requires = "1-2"
+        requires = "1-3"
     )
 
     // 스테이지 선택 화면이 id로 찾는다.
-    val all = listOf(stage1_1, stage1_2, stage2_1)
+    val all = listOf(stage1_1, stage1_2, stage1_3, stage2_1)
 
     fun byId(id: String): StageInfo? = all.firstOrNull { it.id == id }
 }

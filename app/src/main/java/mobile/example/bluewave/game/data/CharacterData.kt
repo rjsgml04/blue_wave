@@ -64,7 +64,10 @@ class EnemyData(
     val stats: UnitStats,
     val shellReward: Int,  // 쓰러뜨렸을 때 얻는 조개
     val elite: Boolean = false,  // 정예 적이면 뒤에 보라색 오라가 깔린다.
-    val drawHeight: Float = 150f // 전투 화면에서 그림(캔버스)을 그리는 높이
+    val drawHeight: Float = 150f, // 전투 화면에서 그림(캔버스)을 그리는 높이
+    val anchorX: Map<Int, Float> = emptyMap(),   // 그림별 발 위치(가로, 그림 픽셀). 없으면 그림 가운데
+    val death: List<Int> = emptyList(),          // 쓰러질 때 차례로 보여 줄 그림 (없으면 바로 사라진다.)
+    val plodFps: Float = 0f                      // 0보다 크면 뚜벅뚜벅 걷는다. (이동 그림이 넘어가는 속도. 3컷이 한 걸음이고, 발을 디딜 때마다 멈칫한다.)
 )
 
 object Characters {
@@ -226,5 +229,50 @@ object Enemies {
         drawHeight = 190f
     )
 
-    val all = listOf(netBall, eliteNetBall, vinylJelly)
+    // 녹슨 드럼통: 느리고 단단한 탱커. 그림은 오른쪽을 보고 적은 뒤집어 그린다.
+    // 이동 6컷 / 공격(준비 2컷 - 기름 뿜기 2컷 - 회복 2컷) / 사망 6컷 (한 번)
+    val rustDrum = EnemyData(
+        id = "rust_drum",
+        name = "녹슨 드럼통",
+        frames = mapOf(
+            Pose.IDLE to listOf(R.drawable.enemy_drum_move_1),
+            Pose.MOVE to listOf(
+                R.drawable.enemy_drum_move_1, R.drawable.enemy_drum_move_2, R.drawable.enemy_drum_move_3,
+                R.drawable.enemy_drum_move_4, R.drawable.enemy_drum_move_5, R.drawable.enemy_drum_move_6
+            ),
+            Pose.WINDUP to listOf(R.drawable.enemy_drum_attack_2, R.drawable.enemy_drum_attack_3),
+            Pose.ATTACK to listOf(R.drawable.enemy_drum_attack_4, R.drawable.enemy_drum_attack_5),   // 기름 뿜기
+            Pose.RECOVER to listOf(R.drawable.enemy_drum_attack_6, R.drawable.enemy_drum_attack_1)
+        ),
+        stats = UnitStats(maxHp = 220, attack = 14, range = 140f, speed = 44f, attackInterval = 2.4f),   // 걸음마다 속도가 오르내려 평균은 약 27
+        plodFps = 3.6f,
+        shellReward = 500,
+        drawHeight = 200f,
+        anchorX = mapOf(
+            R.drawable.enemy_drum_move_1 to 119.4f,
+            R.drawable.enemy_drum_move_2 to 157.1f,
+            R.drawable.enemy_drum_move_3 to 169.2f,
+            R.drawable.enemy_drum_move_4 to 126.2f,
+            R.drawable.enemy_drum_move_5 to 141.8f,
+            R.drawable.enemy_drum_move_6 to 116.8f,
+            R.drawable.enemy_drum_attack_1 to 113.7f,
+            R.drawable.enemy_drum_attack_2 to 153.4f,
+            R.drawable.enemy_drum_attack_3 to 110.7f,
+            R.drawable.enemy_drum_attack_4 to 122.3f,
+            R.drawable.enemy_drum_attack_5 to 154.9f,
+            R.drawable.enemy_drum_attack_6 to 165.6f,
+            R.drawable.enemy_drum_death_1 to 125.8f,
+            R.drawable.enemy_drum_death_2 to 133.2f,
+            R.drawable.enemy_drum_death_3 to 202.2f,
+            R.drawable.enemy_drum_death_4 to 205.0f,
+            R.drawable.enemy_drum_death_5 to 203.4f,
+            R.drawable.enemy_drum_death_6 to 222.8f
+        ),
+        death = listOf(
+            R.drawable.enemy_drum_death_1, R.drawable.enemy_drum_death_2, R.drawable.enemy_drum_death_3,
+            R.drawable.enemy_drum_death_4, R.drawable.enemy_drum_death_5, R.drawable.enemy_drum_death_6
+        )
+    )
+
+    val all = listOf(netBall, eliteNetBall, vinylJelly, rustDrum)
 }
