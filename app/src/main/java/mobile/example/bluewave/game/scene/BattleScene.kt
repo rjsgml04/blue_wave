@@ -278,6 +278,9 @@ class BattleScene(
     private val shellRate get() = PlayerData.shellPerSecond() * (1f + SHELL_RATE_BONUS * (shellLevel - 1))
     private val shellCapacity get() = PlayerData.shellCapacity() + SHELL_CAPACITY_BONUS * (shellLevel - 1)
     private val shellRect = RectF(WORLD_WIDTH - MARGIN - SHELL_W, MARGIN, WORLD_WIDTH - MARGIN, MARGIN + SHELL_H)
+    // 성 체력: 화면에 고정해서 카메라가 어디를 보든 보인다. (왼쪽 = 아군 성, 오른쪽 = 적 성. 조개 표시 아래)
+    private val allyHpRect = RectF(MARGIN, CASTLE_HP_TOP, MARGIN + CASTLE_HP_W, CASTLE_HP_TOP + CASTLE_HP_H)
+    private val enemyHpRect = RectF(WORLD_WIDTH - MARGIN - CASTLE_HP_W, CASTLE_HP_TOP, WORLD_WIDTH - MARGIN, CASTLE_HP_TOP + CASTLE_HP_H)
 
     // 소환 칸: 가운데 아래, 5 x 2
     private val summonPanel = RectF().apply {
@@ -992,11 +995,10 @@ class BattleScene(
         }
     }
 
-    // 성 위의 체력 표시: 체력 바와 "현재 / 최대" 숫자
-    private fun drawCastleHp(g: Gfx, c: BattleUnit, rect: RectF, accent: Int) {
-        boxRect.set(rect.centerX() - 92f, rect.top - 62f, rect.centerX() + 92f, rect.top - 10f)
-        drawPanelBox(g, boxRect, 14f, accent)
-        uiTextPaint.textAlign = Paint.Align.CENTER
+    // 성 체력 표시(화면 고정): 위 줄에 이름과 "현재 / 최대", 아래에 체력 바. 체력이 30% 이하면 바가 붉게 깜빡인다.
+    private fun drawCastleHp(g: Gfx, c: BattleUnit, r: RectF, label: String, accent: Int) {
+        drawPanelBox(g, r, 16f, accent)
+        val ratio = (c.hp.toFloat() / c.stats.maxHp).coerceIn(0f, 1f)
         uiTextPaint.textSize = 24f
         uiTextPaint.textAlign = Paint.Align.LEFT
         uiTextPaint.color = accent
@@ -1163,8 +1165,6 @@ class BattleScene(
         drawTower(g, allyTower, allyRect)
         drawTower(g, enemyCastle, enemyRect)
         drawUnits(g)
-        drawCastleHp(g, allyCastle, allyRect, Color.rgb(90, 220, 200))
-        drawCastleHp(g, enemyCastleUnit, enemyRect, Color.rgb(255, 120, 90))
         g.restore()
         if (flash > 0f) {
             flashPaint.alpha = (flash * 255f).toInt()
@@ -1176,6 +1176,8 @@ class BattleScene(
         drawMiniMap(g)
         drawPauseButton(g)
         drawShells(g)
+        drawCastleHp(g, allyCastle, allyHpRect, "아군 성", Color.rgb(90, 220, 200))
+        drawCastleHp(g, enemyCastleUnit, enemyHpRect, "적 성", Color.rgb(255, 120, 90))
         drawSummonPanel(g)
         drawShellUp(g)
         drawCastleButton(g)
@@ -1589,6 +1591,7 @@ class BattleScene(
                 // 일시정지 버튼, 재화, 소환 칸 위에서 시작한 터치는 화면을 끌지 않는다.
                 dragging = !(hypot(x - pauseCx, y - pauseCy) <= PAUSE_SIZE * 0.7f ||
                     summonPanel.contains(x, y) || shellRect.contains(x, y) || shellUpRect.contains(x, y) ||
+                    allyHpRect.contains(x, y) || enemyHpRect.contains(x, y) ||
                     hypot(x - castleBtnCx, y - castleBtnCy) <= CASTLE_BTN_R * 1.1f)
                 lastTouchX = x
                 dragDelta = 0f
@@ -1614,6 +1617,9 @@ class BattleScene(
         const val RESULT_H = 440f        // 결과 팝업 높이
         const val SHELL_W = 330f         // 재화 표시 크기 ("현재 / 총량"이 들어갈 폭)
         const val SHELL_H = 84f
+        const val CASTLE_HP_W = 330f     // 성 체력 표시 크기
+        const val CASTLE_HP_H = 68f
+        const val CASTLE_HP_TOP = 152f   // 조개 표시(맨 위) 바로 아래
 
         const val SLOT_COLS = 5          // 소환 칸 (가로 x 세로)
         const val SLOT_ROWS = 2
