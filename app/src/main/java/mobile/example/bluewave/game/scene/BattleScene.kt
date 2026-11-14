@@ -31,6 +31,7 @@ import mobile.example.bluewave.game.data.StageInfo
 import mobile.example.bluewave.game.effect.FishMotion
 import mobile.example.bluewave.game.effect.KnightFx
 import mobile.example.bluewave.game.effect.MermaidMotion
+import mobile.example.bluewave.game.effect.OilFx
 import mobile.example.bluewave.game.effect.SeaFx
 import mobile.example.bluewave.game.effect.SpearKnightMotion
 import mobile.example.bluewave.game.effect.TigerMotion
@@ -45,17 +46,14 @@ import kotlin.math.sin
 import kotlin.math.max
 import kotlin.math.min
 
-// 전투 화면. 가로로 긴 맵(아군 요새 ~ 적 요새)에서 아군과 적이 싸운다. 맵은 손가락으로 끌어 둘러본다.
-// 진입: StageSelectScene 팝업의 "전투 시작" -> MainActivity.showBattle. 일시정지 팝업의 "스테이지 나가기"로 onBack().
-// UI: 왼쪽 위 일시정지 / 오른쪽 위 조개 재화 / 가운데 아래 소환 칸(5x2)
-// 끝: 적 요새가 무너지면 승리(진주/산호 보상), 아군 요새가 무너지면 패배. 결과 팝업의 "스테이지 나가기"로 onBack().
-// 창기사: 달리기, 2연속 찌르기, 이펙트를 SpearKnightMotion(모션 데모와 같은 값)이 맡고, 입자는 KnightFx가 그린다.
+// 전투 화면. 가로로 긴 맵에서 아군과 적이 싸운다. (드래그 = 이동, 핀치 = 줌)
+// UI: 왼쪽 위 일시정지 / 오른쪽 위 조개 / 가운데 아래 소환 칸(5x2)
+// 끝: 적 성이 무너지면 승리(보상), 아군 성이 무너지면 패배.
 //
-// 좌표: 맵 좌표는 왼쪽 끝이 x=0, 오른쪽 끝이 x=MAP_WIDTH다.
-//   cameraX는 화면 왼쪽 끝의 맵 좌표이고, zoom배 확대해서 보여 주므로 한 번에 맵의 일부만 보인다. (zoom은 두 손가락으로 바꾼다.)
+// 좌표: 맵 x는 0 ~ MAP_WIDTH. cameraX = 화면 왼쪽 끝의 맵 x, zoom = 확대 배율.
 //
-// 배경: 그림 한 장을 좌우로 뒤집어 이어 붙여 길게 만든다. (이음새는 같은 자리가 맞닿아 끊기지 않는다.)
-//   구간1 = 그림 0~50% (왼쪽 끝, 아군 요새) / 구간2 = 50~45% 뒤집음 (가운데) / 구간3 = 45~100% (오른쪽 끝, 적 요새)
+// 배경: 그림 한 장을 좌우 반전해 이어 붙인다.
+//   구간1 = 0~50% / 구간2 = 50~45% 반전 / 구간3 = 45~100%
 class BattleScene(
     private val info: StageInfo,
     private val onBack: () -> Unit
@@ -66,7 +64,7 @@ class BattleScene(
     private val enemyCastle = Assets.bitmap(R.drawable.enemy_castle)
 
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-    // 정예 폐그물의 그물 8컷: 던지기 / 펼쳐짐 / 덮임 / 정착 / 묶임 A / 묶임 B / 풀림 / 사라짐
+    // 그물 8컷: 던짐 / 펼침 / 덮임 / 정착 / 묶임 A, B / 풀림 / 사라짐
     private val netFx = listOf(
         R.drawable.effect_net_1, R.drawable.effect_net_2, R.drawable.effect_net_3, R.drawable.effect_net_4,
         R.drawable.effect_net_5, R.drawable.effect_net_6, R.drawable.effect_net_7, R.drawable.effect_net_8
@@ -87,15 +85,15 @@ class BattleScene(
     }
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    // 요새가 서는 자리 (맵 좌표, 아래쪽이 바닥)
+    // 요새 위치
     private val allyRect = towerRect(allyTower.width, allyTower.height, ALLY_CENTER_X)
     private val enemyRect = towerRect(enemyCastle.width, enemyCastle.height, MAP_WIDTH - ALLY_CENTER_X)
 
-    // ───────── 전투 유닛 ─────────
-    // 아군/적/요새가 모두 BattleUnit이고 units에 담긴다. 반대 진영 중 가장 가까운 것을 공격한다.
-    // 요새(structure)는 공격 대상이 되지만 움직이거나 공격하지 않고 넉백도 없다.
-    // 포즈: MOVE(걷기) / IDLE(대기) / WINDUP(준비) -> ATTACK(피해) -> RECOVER(회복) -> IDLE
-    // 넉백: 창기사의 마지막 타와 성 파도 공격에만 있다. 밀려나는 동안 공격이 끊기고 뒤로 밀려난다.
+    // ── 전투 유닛 ──
+    // 아군/적/요새 모두 BattleUnit. 반대 진영의 가장 가까운 것을 공격한다.
+    // 요새(structure)는 맞기만 한다.
+    // 포즈: MOVE / IDLE / WINDUP -> ATTACK(피해) -> RECOVER -> IDLE
+    // 넉백: 창기사 마지막 타와 성 파도 공격만. 밀리는 동안 공격이 끊긴다.
     private class BattleUnit(
         val team: Team,
         val id: String,
@@ -111,7 +109,7 @@ class BattleScene(
         val death: List<Int> = emptyList(),  // 쓰러질 때 보여 줄 그림 (없으면 바로 사라진다.)
         val plodFps: Float = 0f              // 0보다 크면 뚜벅뚜벅 걷는다.
     ) {
-        // 한 걸음(그림 3컷)의 진행도 0~1. 발을 디딜 때 0, 한가운데 0.5
+        // 한 걸음 진행도 0~1
         val stepFrac: Float get() = (age * plodFps / 3f) % 1f
         var hp = stats.maxHp
         var pose = Pose.MOVE
@@ -133,7 +131,7 @@ class BattleScene(
         var deathTime = 0f       // 쓰러진 뒤 흐른 시간 (쓰러지는 동작을 보여 주는 동안만 쓴다.)
         var motion: UnitMotion? = null   // 모션이 있는 유닛(창기사, 물고기, 워 타이거, 인어)은 포즈 대신 이 모션이 동작과 이펙트를 맡는다.
 
-        // 포즈 전환을 부드럽게 잇는 값
+        // 포즈 전환 보간
         var prevFrame = 0        // 직전 포즈의 마지막 그림 (새 그림 위에 서서히 지우며 겹친다)
         var fadeTime = 1f        // 포즈가 바뀐 뒤 경과 시간
         var lookX = 0f           // 동작에 따른 앞(+)/뒤(-) 쏠림 (맵 길이)
@@ -141,10 +139,9 @@ class BattleScene(
         val dir: Float get() = if (team == Team.UNIT) 1f else -1f   // 아군은 오른쪽, 적은 왼쪽으로 간다.
     }
 
-    // 창기사 이펙트 입자와, 찌르는 순간의 화면 흔들림/번쩍임 (데모 픽셀 / 0~0.16)
     private val knightScale = SpearKnightMotion.scaleFor(ALLY_HEIGHT)
     private val knightFx = KnightFx(knightScale)
-    // 물방울 물고기가 쏘는 물방울. 대상을 향해 날아가 닿으면 피해를 주고, 일정 확률로 대상을 느리게 만든다.
+    // 물방울: 닿으면 피해, 일정 확률로 슬로우
     private class Bubble(
         var x: Float, var y: Float,
         var target: BattleUnit?,
@@ -163,10 +160,10 @@ class BattleScene(
     private val bubbleFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bubbleStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
-    // 이번 전투를 처음 클리어하면 구출되는 수호자 (결과 팝업에 알린다.)
+    // 첫 클리어 시 구출되는 수호자
     private val rescued = if (!PlayerData.isCleared(info.id)) Characters.rescuedBy(info.id) else emptyList()
 
-    // 기여도 기록: 이번 판에 소환한 수호자 종류별 (딜량 = 준 피해, 처치 = 정화량, 받은 피해 = 보호량)
+    // 수호자별 기여도: 딜량 / 처치 / 받은 피해
     private class Stat(val data: CharacterData) {
         var dealt = 0
         var kills = 0
@@ -182,23 +179,17 @@ class BattleScene(
     private val flashPaint = Paint().apply { color = Color.rgb(220, 250, 255) }
 
     private val units = ArrayList<BattleUnit>().apply {
-        // 아군 성 체력은 기지 강화, 적 성 체력은 스테이지 정보를 따른다.
         add(BattleUnit(Team.UNIT, "ally_tower", emptyMap(), emptyMap(), towerStats(PlayerData.castleHp()), allyRect.centerX(), true, allyRect.width() / 2f))
         add(BattleUnit(Team.ENEMY, "enemy_castle", emptyMap(), emptyMap(), towerStats(info.enemyCastleHp), enemyRect.centerX(), true, enemyRect.width() / 2f))
     }
     private val corpses = ArrayList<BattleUnit>()   // 쓰러지는 동작을 보여 주는 중인 적
 
-    // 녹슨 드럼통의 기름 뿌리기: 앞으로 튀는 기름방울과, 떨어진 자리에 번지는 기름 자국
-    private class OilDrop(var x: Float, var y: Float, var vx: Float, var vy: Float, val r: Float) { var life = 0f }
-    private class OilSplat(val x: Float, val rx: Float, var age: Float)   // age < 0 이면 아직 안 번졌다.
-    private val oilDrops = ArrayList<OilDrop>()
-    private val oilSplats = ArrayList<OilSplat>()
-    private val oilPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val oilFx = OilFx(GROUND_Y + 28f)   // 녹슨 드럼통의 기름 뿌리기
     private val spawnTimers = FloatArray(info.spawns.size) { info.spawns[it].firstDelay }   // 등장 규칙별 남은 시간
     private val allyCastle = units[0]
     private val enemyCastleUnit = units[1]
 
-    // 소환 칸의 수호자 (null = 빈 칸). 편성 기능 전까지 모든 수호자를 등급 높은 순으로 채운다.
+    // 소환 칸 (null = 빈 칸). 편성 기능 전까지 등급 높은 순
     private val slotUnits = arrayOfNulls<CharacterData>(SLOT_COLS * SLOT_ROWS).also {
         Characters.all.sortedByDescending { c -> c.grade.ordinal }.take(it.size).forEachIndexed { i, c -> it[i] = c }   // 시험용: 얻지 않은 수호자도 전부 편성한다.
     }
@@ -211,7 +202,7 @@ class BattleScene(
     private val cdRect = RectF()
     private val boxRect = RectF()
 
-    // 성 공격: 오른쪽 아래 버튼. 쿨타임이 끝나면 아군 성 앞의 적에게 피해를 주고 밀어낸다. (범위/공격력은 강화 화면의 성 탭)
+    // 성 공격 (오른쪽 아래 버튼)
     private val castleRange = PlayerData.castleRange().toFloat()
     private val castleAttack = PlayerData.castleAttack()
     private val castleType = PlayerData.castleAttackType()
@@ -226,7 +217,7 @@ class BattleScene(
         !paused && result == null && hypot(x - castleBtnCx, y - castleBtnCy) <= CASTLE_BTN_R * 1.1f
     }
 
-    // 조개 레벨업 버튼: 왼쪽 아래
+    // 조개 레벨업 버튼 (왼쪽 아래)
     private val shellUpRect = RectF(MARGIN, WORLD_HEIGHT - MARGIN - SHELL_UP_H, MARGIN + SHELL_UP_W, WORLD_HEIGHT - MARGIN)
     private val shellUpArea = PressArea { x, y -> !paused && result == null && shellUpRect.contains(x, y) }
     private var shellUpFlash = 0f
@@ -237,7 +228,7 @@ class BattleScene(
         return slotRectCache.apply { set(l, t, l + SLOT_SIZE, t + SLOT_SIZE) }
     }
 
-    // ───────── UI ─────────
+    // ── UI ──
     private val pauseCx = MARGIN + PAUSE_SIZE / 2f
     private val pauseCy = MARGIN + PAUSE_SIZE / 2f
     private val pauseButton = PressArea { x, y ->
@@ -245,7 +236,7 @@ class BattleScene(
     }
     private var paused = false
 
-    // 결과 팝업: 승리/패배와 보상. 결과가 나면 전투는 멈춘다.
+    // 결과 팝업 (결과가 나면 전투 정지)
     private enum class Result { WIN, LOSE }
     private var result: Result? = null
     private val resultHeight = RESULT_H + if (rescued.isNotEmpty()) RESCUE_EXTRA_H else 0f
@@ -253,14 +244,13 @@ class BattleScene(
         RESULT_LEFT, (WORLD_HEIGHT - resultHeight) / 2f,
         RESULT_LEFT + RESULT_W, (WORLD_HEIGHT + resultHeight) / 2f
     )
-    // 기여도 그래프 카드: 결과 패널 오른쪽
     private val graphRect = RectF(RESULT_LEFT + RESULT_W + 24f, 44f, WORLD_WIDTH - RESULT_LEFT, WORLD_HEIGHT - 44f)
     private val resultExit = RectF(
         resultPanel.centerX() - 170f, resultPanel.bottom - 120f, resultPanel.centerX() + 170f, resultPanel.bottom - 40f
     )
     private val resultExitArea = PressArea { x, y -> result != null && resultExit.contains(x, y) }
 
-    // 일시정지 팝업: 가운데 창 + X(닫기) + "스테이지 나가기"
+    // 일시정지 팝업
     private val pausePanel = RectF(
         (WORLD_WIDTH - PANEL_W) / 2f, (WORLD_HEIGHT - PANEL_H) / 2f,
         (WORLD_WIDTH + PANEL_W) / 2f, (WORLD_HEIGHT + PANEL_H) / 2f
@@ -272,17 +262,16 @@ class BattleScene(
     private val closeArea = PressArea { x, y -> paused && pauseClose.contains(x, y) }
     private val exitArea = PressArea { x, y -> paused && pauseExit.contains(x, y) }
 
-    // 조개 재화: 초당 shellRate개씩 차서 shellCapacity까지 모이고, 소환에 쓴다. (기지 강화로 바뀐다)
+    // 조개: 초당 shellRate씩 shellCapacity까지 충전
     private var shells = 0f
     private var shellLevel = 1   // 전투 중 올리는 조개 레벨 (1 ~ SHELL_MAX_LEVEL). 레벨마다 생산 속도와 총량이 조금씩 늘어난다.
     private val shellRate get() = PlayerData.shellPerSecond() * (1f + SHELL_RATE_BONUS * (shellLevel - 1))
     private val shellCapacity get() = PlayerData.shellCapacity() + SHELL_CAPACITY_BONUS * (shellLevel - 1)
     private val shellRect = RectF(WORLD_WIDTH - MARGIN - SHELL_W, MARGIN, WORLD_WIDTH - MARGIN, MARGIN + SHELL_H)
-    // 성 체력: 화면에 고정해서 카메라가 어디를 보든 보인다. (왼쪽 = 아군 성, 오른쪽 = 적 성. 조개 표시 아래)
+    // 성 체력 (화면 고정)
     private val allyHpRect = RectF(MARGIN, CASTLE_HP_TOP, MARGIN + CASTLE_HP_W, CASTLE_HP_TOP + CASTLE_HP_H)
     private val enemyHpRect = RectF(WORLD_WIDTH - MARGIN - CASTLE_HP_W, CASTLE_HP_TOP, WORLD_WIDTH - MARGIN, CASTLE_HP_TOP + CASTLE_HP_H)
 
-    // 소환 칸: 가운데 아래, 5 x 2
     private val summonPanel = RectF().apply {
         val w = SLOT_COLS * SLOT_SIZE + (SLOT_COLS - 1) * SLOT_GAP + SLOT_PAD * 2
         val h = SLOT_ROWS * SLOT_SIZE + (SLOT_ROWS - 1) * SLOT_GAP + SLOT_PAD * 2
@@ -295,7 +284,7 @@ class BattleScene(
         typeface = Typeface.DEFAULT_BOLD
     }
 
-    // ───────── 카메라 ─────────
+    // ── 카메라 ──
     private var cameraX = 0f              // 시작은 맨 왼쪽 (아군 요새)
     private var zoom = DEFAULT_ZOOM       // 두 손가락으로 MIN_ZOOM ~ MAX_ZOOM 사이에서 바꾼다.
     private val viewWidth get() = WORLD_WIDTH / zoom                // 한 번에 보이는 맵 구간 (가로)
@@ -310,7 +299,7 @@ class BattleScene(
     private val dst = RectF()
     private val src = Rect()
 
-    // 이미지 비율을 유지해 높이를 TOWER_HEIGHT로 맞춘 사각형
+    // 비율 유지, 높이 TOWER_HEIGHT
     private fun towerRect(bitmapWidth: Int, bitmapHeight: Int, centerX: Float): RectF {
         val w = bitmapWidth * TOWER_HEIGHT / bitmapHeight
         return RectF(centerX - w / 2f, GROUND_Y - TOWER_HEIGHT, centerX + w / 2f, GROUND_Y)
@@ -326,19 +315,17 @@ class BattleScene(
         updateSummon(dt)
         updateUnits(dt)
         if (dragging) {
-            // 손가락이 오른쪽으로 가면 카메라는 왼쪽으로 간다.
             val moved = -dragDelta / zoom
             cameraX += moved
-            // 손을 뗄 때 쓸 속도 (이전 값과 섞어 부드럽게)
+            // 손 뗄 때의 관성 속도
             if (dt > 0f) cameraSpeed = cameraSpeed * 0.6f + (moved / dt) * 0.4f
             dragDelta = 0f
         } else {
-            // 손을 뗀 뒤에는 미끄러지며 느려진다.
+            // 관성
             cameraX += cameraSpeed * dt
             cameraSpeed *= exp(-5f * dt)
             if (kotlin.math.abs(cameraSpeed) < 5f) cameraSpeed = 0f
         }
-        // 맵 밖으로 나가지 못하게 막는다.
         val clamped = cameraX.coerceIn(0f, maxCameraX)
         if (clamped != cameraX) cameraSpeed = 0f
         cameraX = clamped
@@ -349,7 +336,7 @@ class BattleScene(
         units.add(BattleUnit(Team.ENEMY, e.id, e.frames, e.anchorX, e.stats.scaled(s.statScale), enemyRect.left, shellReward = e.shellReward, elite = e.elite, drawHeight = e.drawHeight, death = e.death, plodFps = e.plodFps))
     }
 
-    // 조개 충전과 소환 쿨타임. 쿨타임이 끝나는 순간 칸이 한 번 반짝인다.
+    // 조개 충전, 쿨타임, 반짝임 타이머
     private fun updateSummon(dt: Float) {
         shells = min(shellCapacity.toFloat(), shells + shellRate * dt)
         if (shellUpFlash > 0f) shellUpFlash = max(0f, shellUpFlash - dt)
@@ -363,7 +350,7 @@ class BattleScene(
         }
         if (castleBlast >= 0f) {
             castleBlast += dt
-            // 번개는 줄기가 바닥에 닿는 순간에 피해를 준다.
+            // 번개는 바닥에 닿을 때 피해
             if (boltTargets.isNotEmpty() && castleBlast >= LIGHTNING_HIT_TIME) {
                 for (u in boltTargets) {
                     if (u.hp <= 0) continue
@@ -393,14 +380,14 @@ class BattleScene(
         else -> u.stats.speed
     }
 
-    // 뚜벅뚜벅 걷는 적은 발을 디딜 때 멈칫하고 걸음 가운데에서 가장 빠르다.
+    // 뚜벅 걸음: 발 디딜 때 느리고 중간에 빠름
     private fun plodPulse(u: BattleUnit): Float {
         if (u.plodFps <= 0f || u.pose != Pose.MOVE) return 1f
         val s = sin(u.stepFrac * PI.toFloat())
         return 0.2f + 0.8f * s * s
     }
 
-    // 쿨타임이 끝났고 조개가 충분하면 조개를 쓰고 소환한다.
+    // 쿨타임 끝 + 조개 충분하면 소환
     private fun trySummon(i: Int, c: CharacterData) {
         if (slotCooldown[i] > 0f || shells < c.summonCost) return
         shells -= c.summonCost
@@ -408,7 +395,7 @@ class BattleScene(
         summon(c)
     }
 
-    // 다음 조개 레벨까지 드는 조개
+    // 조개 레벨업 비용
     private fun shellUpCost() = SHELL_UP_COST_BASE + SHELL_UP_COST_STEP * shellLevel
 
     private fun tryShellLevelUp() {
@@ -418,8 +405,7 @@ class BattleScene(
         shellUpFlash = FLASH_SECONDS
     }
 
-    // 성 공격 (테스트용 기능): 성 가장자리에서 castleRange 안의 적 유닛에게 피해를 주고 뒤로 민다.
-    // 파도: 범위 안의 모든 적을 때리고 민다. 번개: 범위 안에서 가장 가까운 적 LIGHTNING_TARGETS명에게 강한 피해.
+    // 성 공격. 파도 = 범위 내 전체 피해 + 넉백 / 번개 = 가까운 LIGHTNING_TARGETS명에게 강한 피해
     private fun fireCastle() {
         if (castleCooldown > 0f) return
         castleCooldown = CASTLE_COOLDOWN
@@ -443,7 +429,6 @@ class BattleScene(
     }
 
     private fun summon(c: CharacterData) {
-        // 수호자 레벨만큼 체력/공격이 강해진다.
         val u = BattleUnit(Team.UNIT, c.id, c.frames, c.anchorX, c.stats.scaled(PlayerData.characterScale(c.id)), allyRect.right)
         contrib.getOrPut(c.id) { Stat(c) }
         val motion = makeMotion(c, u)
@@ -454,7 +439,7 @@ class BattleScene(
         units.add(u)
     }
 
-    // 수호자마다 고유한 모션. 피해를 주는 순간에 모션이 콜백을 부른다.
+    // 수호자별 모션 (피해 순간에 콜백)
     private fun makeMotion(c: CharacterData, u: BattleUnit): UnitMotion? = when (c.id) {
         "spear_knight" -> SpearKnightMotion(c.frames, u.x, ALLY_HEIGHT, knightFx) { index -> knightHit(u, index) }
         "fish_1" -> FishMotion(
@@ -479,14 +464,14 @@ class BattleScene(
         else -> null
     }
 
-    // 모션이 피해를 줄 순간: 피해를 주고, 타격 이펙트를 낼 x(맵 좌표)를 돌려준다. (대상 앞 offset 자리)
+    // 피해를 주고 타격 이펙트 x를 돌려준다. (없으면 NaN)
     private fun unitHit(u: BattleUnit, offset: Float): Float {
         val t = u.target
         strike(u)
         return if (t == null) Float.NaN else t.x - (if (t.structure) t.halfWidth else offset)
     }
 
-    // 물방울 한 발: 입에서 나가 대상을 향해 날아간다. index마다 위/가운데/아래로 퍼졌다가 모인다.
+    // 물방울 한 발. index별로 위/가운데/아래로 퍼졌다 모인다.
     private fun shootBubble(u: BattleUnit, index: Int, mx: Float, my: Float) {
         val spread = (index - 1) * BUBBLE_SPREAD
         val max = BUBBLE_MAX_R[index.coerceIn(0, BUBBLE_MAX_R.lastIndex)]
@@ -499,7 +484,7 @@ class BattleScene(
             b.r = min(b.maxRadius, b.r + BUBBLE_GROW * dt)
             var t = b.target
             if (t == null || t.hp <= 0) {   // 대상이 쓰러졌으면 가장 가까운 다른 적으로 바꾼다.
-                t = units.filter { it.team == Team.ENEMY && it.hp > 0 }.minByOrNull { abs(it.x - b.x) }
+                t = nearestEnemyTo(b.x)
                 b.target = t
             }
             if (t == null) {
@@ -525,6 +510,18 @@ class BattleScene(
         bubbleFx.update(dt)
     }
 
+    // x에서 가장 가까운 살아 있는 적
+    private fun nearestEnemyTo(x: Float): BattleUnit? {
+        var best: BattleUnit? = null
+        var bestDist = Float.MAX_VALUE
+        for (o in units) {
+            if (o.team != Team.ENEMY || o.hp <= 0) continue
+            val d = abs(o.x - x)
+            if (d < bestDist) { best = o; bestDist = d }
+        }
+        return best
+    }
+
     private fun drawBubbles(g: Gfx) {
         for (b in bubbles) {
             bubbleFill.color = Color.argb(150, 190, 230, 248)
@@ -540,7 +537,7 @@ class BattleScene(
         bubbleFx.draw(g)
     }
 
-    // 느려진 유닛 표시: 발밑에 푸른 고리, 머리 위에 아래 화살표가 든 작은 물방울 배지 (끝나기 직전에 서서히 사라진다.)
+    // 슬로우 표시: 발밑 고리 + 머리 위 배지
     private fun drawSlowMark(g: Gfx, u: BattleUnit) {
         val left = max(u.slowTime, u.bubbleSlowTime)
         if (left <= 0f) return
@@ -574,7 +571,6 @@ class BattleScene(
         uiPaint.style = Paint.Style.FILL
     }
 
-    // 창기사가 찌르는 순간: 피해를 주고, 타격 이펙트를 낼 x(맵 좌표)를 돌려준다.
     private fun knightHit(u: BattleUnit, index: Int): Float {
         val t = u.target
         strike(u)
@@ -622,7 +618,7 @@ class BattleScene(
 
         knightFx.update(dt * SpearKnightMotion.DEMO_SPEED)
         updateBubbles(dt)
-        updateOil(dt)
+        oilFx.update(dt)
         shake = 0f
         flash = 0f
         for (u in units) u.motion?.let {
@@ -632,66 +628,13 @@ class BattleScene(
         checkResult()
     }
 
-    // 드럼통이 기름을 뿌린다: 몸 앞(윗구멍)에서 대상 쪽으로 방울이 포물선을 그리며 날고, 대상 발치에 큰 기름 자국이 번진다.
+    // 드럼통 기름 뿌리기
     private fun spawnOil(u: BattleUnit) {
-        val sx = u.x + u.dir * 70f
-        val sy = GROUND_Y + 30f - u.drawHeight * 0.75f
-        val tx = u.target?.x ?: (u.x + u.dir * u.stats.range)
-        val dist = abs(tx - sx).coerceIn(140f, 420f)
-        repeat(26) {
-            val flight = 0.8f
-            val vx = u.dir * dist * (0.55f + Math.random().toFloat() * 0.7f) / flight
-            val vy = -(180f + Math.random().toFloat() * 260f)
-            oilDrops.add(OilDrop(sx + u.dir * Math.random().toFloat() * 30f, sy + (Math.random().toFloat() - 0.5f) * 36f, vx, vy, 5f + Math.random().toFloat() * 11f))
-        }
-        oilSplats.add(OilSplat(tx, 95f, -0.35f))
+        val targetX = u.target?.x ?: (u.x + u.dir * u.stats.range)
+        oilFx.spray(u.x + u.dir * 70f, GROUND_Y + 30f - u.drawHeight * 0.75f, targetX, u.dir)
     }
 
-    private fun updateOil(dt: Float) {
-        val ground = GROUND_Y + 28f
-        for (d in oilDrops) {
-            d.life += dt
-            d.vy += OIL_GRAVITY * dt
-            d.x += d.vx * dt
-            d.y += d.vy * dt
-            if (d.y >= ground && oilSplats.size < 40) {
-                oilSplats.add(OilSplat(d.x, 12f + d.r * 1.6f, 0f))
-                d.life = 99f
-            }
-        }
-        oilDrops.removeAll { it.life > 2f }
-        for (s in oilSplats) s.age += dt
-        oilSplats.removeAll { it.age > OIL_SPLAT_SECONDS }
-    }
-
-    // 바닥에 번진 기름 자국 (유닛 뒤에 깐다.)
-    private fun drawOilSplats(g: Gfx) {
-        val y = GROUND_Y + 30f
-        for (s in oilSplats) {
-            if (s.age < 0f) continue
-            val grow = min(1f, s.age / 0.18f)
-            val fade = 1f - (s.age / OIL_SPLAT_SECONDS).let { it * it }
-            val rx = s.rx * (0.4f + 0.6f * grow)
-            val ry = rx * 0.26f
-            oilPaint.color = Color.argb((215 * fade).toInt(), 22, 18, 28)
-            g.oval(s.x - rx, y - ry, s.x + rx, y + ry, oilPaint)
-            oilPaint.color = Color.argb((110 * fade).toInt(), 110, 90, 150)   // 기름 위의 무지갯빛 번들거림
-            g.oval(s.x - rx * 0.55f, y - ry * 0.7f, s.x + rx * 0.2f, y - ry * 0.1f, oilPaint)
-        }
-    }
-
-    // 날아가는 기름방울 (유닛 앞에 그린다.)
-    private fun drawOilDrops(g: Gfx) {
-        for (d in oilDrops) {
-            if (d.life > 1.9f) continue
-            oilPaint.color = Color.rgb(20, 16, 26)
-            g.circle(d.x, d.y, d.r, oilPaint)
-            oilPaint.color = Color.argb(170, 190, 200, 235)
-            g.circle(d.x - d.r * 0.3f, d.y - d.r * 0.3f, d.r * 0.3f, oilPaint)
-        }
-    }
-
-    // 정예 적이 쓰러지면 주변 아군이 그물에 묶인다.
+    // 정예가 쓰러지면 주변 아군이 그물에 묶인다.
     private fun netNearbyAllies(dead: BattleUnit) {
         for (o in units) {
             if (o.team != Team.UNIT || o.structure || o.hp <= 0) continue
@@ -703,9 +646,9 @@ class BattleScene(
         }
     }
 
-    // 요새 체력이 다하면 전투가 끝난다. 승리하면 보상을 한 번만 준다.
+    // 성이 무너지면 종료. 보상은 한 번만.
     private fun checkResult() {
-        if (units.first { it.structure && it.team == Team.ENEMY }.hp <= 0) {
+        if (enemyCastleUnit.hp <= 0) {
             result = Result.WIN
             PlayerData.markCleared(info.id)
             DailyData.addKills(enemyKills)
@@ -713,14 +656,14 @@ class BattleScene(
             PlayerData.add(Currency.PEARL, info.rewardPearl)
             PlayerData.add(Currency.CORAL, info.rewardCoral)
             buildGraph()
-        } else if (units.first { it.structure && it.team == Team.UNIT }.hp <= 0) {
+        } else if (allyCastle.hp <= 0) {
             result = Result.LOSE
             DailyData.addKills(enemyKills)
             buildGraph()
         }
     }
 
-    // 결과 화면의 기여도 그래프: 소환한 수호자별 기록. 졌으면 원인 힌트 한 줄을 붙인다.
+    // 기여도 그래프 (패배 시 힌트 포함)
     private fun buildGraph() {
         val entries = contrib.values.map { ContributionEntry(it.data.name, it.data.portrait, it.dealt, it.kills, it.taken) }
         graph = ContributionGraph(entries, if (result == Result.LOSE) defeatHint() else null, graphRect)
@@ -738,7 +681,7 @@ class BattleScene(
         }
     }
 
-    // 포즈에 맞는 쏠림/기울기로 부드럽게 다가간다. (준비: 뒤로 / 공격: 앞으로 / 달리기: 앞으로 기욺 / 넉백: 뒤로)
+    // 포즈별 쏠림/기울기로 보간 (준비·넉백 = 뒤, 공격 = 앞)
     private fun updateLook(u: BattleUnit, dt: Float) {
         var x = 0f
         var lean = 0f
@@ -753,8 +696,7 @@ class BattleScene(
         u.lookLean += (lean - u.lookLean) * k
     }
 
-    // 현재 그림. 대기는 첫 그림이 기본이고 둘째 그림은 눈 깜빡임에만 쓴다.
-    // 공격 동작(준비/공격/회복)에 그림이 여러 장이면 동작 시간에 맞춰 차례로 넘긴다.
+    // 현재 그림 (대기 2번째 = 눈 깜빡임, 공격 = 시간 비례)
     private fun frameOf(u: BattleUnit, pose: Pose): Int {
         val frames = u.frames.getValue(pose)
         if (pose == Pose.IDLE && frames.size > 1) {
@@ -772,11 +714,10 @@ class BattleScene(
         return frames[(u.age * fps).toInt() % frames.size]
     }
 
-    // 두 유닛 사이의 거리 (요새는 가장자리 기준)
+    // 두 유닛의 간격 (요새는 가장자리 기준)
     private fun gap(a: BattleUnit, b: BattleUnit): Float = max(0f, abs(a.x - b.x) - a.halfWidth - b.halfWidth)
 
-    // 피해를 주고 기록한다. 아군이 때리면 딜량(그리고 마지막 타격자), 적이 아군을 때리면 맞은 쪽의 보호량.
-    // 실제로 깎인 양만 센다. (남은 체력보다 큰 피해는 남은 체력까지만)
+    // 피해 + 기여도 기록 (실제로 깎인 양만)
     private fun dealHit(ownerId: String, ownerTeam: Team, t: BattleUnit, damage: Int) {
         val real = damage.coerceIn(0, max(0, t.hp))
         hit(t, damage)
@@ -788,12 +729,11 @@ class BattleScene(
         }
     }
 
-    // 피해를 준다. (맞아서 밀려나지는 않는다. 밀치기는 창기사의 마지막 타와 성 파도 공격만 한다.)
     private fun hit(t: BattleUnit, damage: Int) {
         t.hp -= damage
     }
 
-    // 대상을 distance만큼 밀어내고 하던 공격을 끊는다. (이미 밀리는 중이면 더 먼 거리를 따른다)
+    // distance만큼 밀어내고 공격을 끊는다.
     private fun startKnockback(t: BattleUnit, distance: Float) {
         if (t.structure || t.hp <= 0) return
         t.knockDistance = if (t.knockTime >= 0f) max(distance, t.knockDistance) else distance
@@ -803,20 +743,20 @@ class BattleScene(
         setPose(t, Pose.IDLE)
     }
 
-    // 공격 한 타. 마지막 타는 상대를 밀친다.
+    // 공격 한 타 (마지막 타는 확률로 넉백)
     private fun strike(u: BattleUnit) {
         u.hitIndex++
         val t = u.target
         if (t == null || t.hp <= 0 || gap(u, t) > u.stats.range * HIT_MARGIN) return
         dealHit(u.id, u.team, t, u.stats.attack)
         if (u.hitIndex >= u.stats.attackHits && u.stats.lastHitPush > 0f && !t.structure && t.hp > 0 &&
-            Math.random() < u.stats.lastHitPushChance
+            kotlin.random.Random.nextFloat() < u.stats.lastHitPushChance
         ) {
             startKnockback(t, u.stats.lastHitPush)
         }
     }
 
-    // 밀려나는 동안 처음엔 빠르게, 끝으로 갈수록 느리게 뒤로 간다. (두 요새 사이에서만)
+    // 넉백: 점점 느려지며 밀린다.
     private fun updateKnockback(u: BattleUnit, dt: Float) {
         u.knockTime += dt
         val p = min(1f, u.knockTime / KNOCKBACK_SECONDS)
@@ -834,7 +774,7 @@ class BattleScene(
         }
     }
 
-    // 모션이 있는 유닛(창기사, 물고기, 워 타이거, 인어): 달리기 / 공격 / 대기를 모션이 맡는다. 여기서는 언제 무엇을 할지만 정한다.
+    // 모션 유닛: 동작은 모션이 맡고, 여기서는 행동만 정한다.
     private fun updateMotionUnit(u: BattleUnit, m: UnitMotion, dt: Float) {
         m.extraX = u.lookX
         m.extraLean = u.lookLean
@@ -889,9 +829,9 @@ class BattleScene(
             setPose(u, Pose.IDLE)
             return
         }
-        // 공격 동작은 시작하면 끝까지 진행한다.
+        // 공격 동작은 끝까지 진행
         when (u.pose) {
-            // 연타는 2타째부터 짧게 준비한다.
+            // 연타 2타째부터 준비 단축
             Pose.WINDUP -> if (u.poseTime >= (if (u.hitIndex > 0) COMBO_WINDUP_SECONDS else WINDUP_SECONDS)) {
                 setPose(u, Pose.ATTACK)
                 strike(u)   // 이 순간 피해
@@ -907,7 +847,7 @@ class BattleScene(
 
         val target = nearestOpponent(u)
         if (target != null && gap(u, target) <= u.stats.range) {
-            // 사거리 안: 멈춰서 공격한다. 쿨타임 중에는 대기한다.
+            // 사거리 안: 공격 (쿨타임 중엔 대기)
             if (u.cooldown <= 0f) {
                 u.target = target
                 u.hitIndex = 0
@@ -917,7 +857,7 @@ class BattleScene(
                 setPose(u, Pose.IDLE)
             }
         } else {
-            // 대상이 멀다: 상대 요새 쪽으로 걷고, 요새 앞에서 멈춘다.
+            // 사거리 밖: 전진
             val stopX = if (u.team == Team.UNIT) enemyRect.left - ALLY_STOP_GAP else allyRect.right + NET_STOP_GAP
             val next = u.x + u.dir * speedOf(u) * dt
             val clamped = if (u.team == Team.UNIT) min(next, stopX) else max(next, stopX)
@@ -928,7 +868,7 @@ class BattleScene(
         }
     }
 
-    // 반대 진영에서 가장 가까운 살아 있는 유닛 (없으면 null)
+    // 가장 가까운 살아 있는 적 유닛
     private fun nearestOpponent(u: BattleUnit): BattleUnit? {
         var best: BattleUnit? = null
         var bestDist = Float.MAX_VALUE
@@ -944,17 +884,17 @@ class BattleScene(
     }
 
     private fun drawUnits(g: Gfx) {
-        drawOilSplats(g)
+        oilFx.drawSplats(g)
         for (c in corpses) drawCorpse(g, c)
         for (u in units) if (!u.structure) drawUnit(g, u)   // 요새는 drawTower로 그린다.
-        drawOilDrops(g)
+        oilFx.drawDrops(g)
         for (u in units) if (!u.structure) drawSlowMark(g, u)
         drawBubbles(g)
         knightFx.draw(g)
         drawCastleBlast(g)
     }
 
-    // 성 공격 이펙트: 성 앞 바닥에서 충격파 고리가 범위 끝까지 퍼진다. (p: 0 시작 ~ 1 끝)
+    // 파도 이펙트: 충격파 고리가 퍼진다. (p: 0~1)
     private fun drawCastleBlast(g: Gfx) {
         if (castleBlast < 0f) return
         if (castleType == CastleAttack.LIGHTNING) {
@@ -983,8 +923,7 @@ class BattleScene(
         g.restore()
     }
 
-    // 번개 이펙트: 스프라이트 8컷이 하늘에서 적 위치까지 내리꽂히고, 맞은 자리에서 불꽃이 퍼지며 사라진다.
-    // 그림의 번개 줄기 끝(LIGHTNING_HIT_Y)이 적 발밑에 닿도록 놓는다.
+    // 번개 이펙트 (줄기 끝 LIGHTNING_HIT_Y가 적 발밑에 닿게 놓는다)
     private fun drawLightning(g: Gfx) {
         val index = (castleBlast / BLAST_SECONDS * lightningFrames.size).toInt().coerceIn(0, lightningFrames.size - 1)
         val bmp = lightningFrames[index]
@@ -995,7 +934,7 @@ class BattleScene(
         }
     }
 
-    // 성 체력 표시(화면 고정): 위 줄에 이름과 "현재 / 최대", 아래에 체력 바. 체력이 30% 이하면 바가 붉게 깜빡인다.
+    // 성 체력 (30% 이하면 바가 붉게 깜빡임)
     private fun drawCastleHp(g: Gfx, c: BattleUnit, r: RectF, label: String, accent: Int) {
         drawPanelBox(g, r, 16f, accent)
         val ratio = (c.hp.toFloat() / c.stats.maxHp).coerceIn(0f, 1f)
@@ -1020,7 +959,7 @@ class BattleScene(
         uiTextPaint.textAlign = Paint.Align.CENTER
     }
 
-    // 공통 패널: 반투명 남색 바탕 + 위쪽 밝은 띠 + 테두리
+    // 공통 패널
     private fun drawPanelBox(g: Gfx, r: RectF, radius: Float, accent: Int = Color.rgb(140, 215, 245)) {
         uiPaint.style = Paint.Style.FILL
         uiPaint.color = Color.argb(190, 0, 28, 58)
@@ -1043,13 +982,13 @@ class BattleScene(
         }
         if (u.elite) drawEliteAura(g, u)
         drawFrame(g, u, frameOf(u, u.pose), 255)
-        // 포즈가 바뀐 직후에는 직전 그림을 위에 겹쳐 서서히 지운다. (뚝 끊겨 보이는 것을 막는다)
+        // 직전 그림을 겹쳐 서서히 지운다.
         if (u.fadeTime < FADE_SECONDS) drawFrame(g, u, u.prevFrame, ((1f - u.fadeTime / FADE_SECONDS) * 255f).toInt())
         drawNetOn(g, u)
     }
 
-    // 그물에 묶인 유닛 위에 그물 그림을 겹친다. (그물코는 투명해서 유닛이 비쳐 보인다.)
-    //   날아가기(1) -> 펼쳐짐(2) -> 덮임(3) -> 정착(4) -> 묶임(5, 6 번갈아) -> 풀림(7) -> 사라짐(8, 서서히 투명)
+    // 그물에 묶인 유닛 위에 그물을 겹친다.
+    //   날아감 -> 펼침 -> 덮임 -> 정착 -> 묶임(번갈아) -> 풀림 -> 사라짐
     private fun drawNetOn(g: Gfx, u: BattleUnit) {
         if (u.netTime <= 0f) return
         val age = ELITE_NET_SECONDS - u.netTime   // 그물이 걸린 뒤 흐른 시간
@@ -1092,7 +1031,7 @@ class BattleScene(
         bitmapPaint.alpha = 255
     }
 
-    // 정예 적의 보라색 오라: 몸 뒤에서 숨 쉬듯 일렁이는 빛 두 겹과 위로 올라가는 불씨
+    // 정예 오라 (빛 두 겹 + 불씨)
     private fun drawEliteAura(g: Gfx, u: BattleUnit) {
         val cx = u.x + u.dir * u.lookX
         val cy = GROUND_Y + 30f - NET_HEIGHT * 0.5f
@@ -1107,7 +1046,7 @@ class BattleScene(
         }
     }
 
-    // 쓰러지는 적: 그림이 차례로 넘어가고(앞뒤 그림은 섞는다.), 끝까지 간 뒤 서서히 사라진다.
+    // 쓰러지는 적: 그림을 차례로 넘기고 서서히 사라진다.
     private fun drawCorpse(g: Gfx, u: BattleUnit) {
         val n = u.death.size
         var i = 0
@@ -1128,15 +1067,15 @@ class BattleScene(
 
     private fun drawFrame(g: Gfx, u: BattleUnit, frame: Int, alpha: Int) {
         val bmp = Assets.bitmap(frame)
-        // 배율은 걷기 그림 높이 기준으로 모든 포즈에 똑같이 쓴다. (그림마다 크기가 다르다)
+        // 배율은 걷기 그림 높이 기준
         val ref = Assets.bitmap(u.frames.getValue(Pose.MOVE).first())
         val height = if (u.team == Team.UNIT) ALLY_HEIGHT else u.drawHeight
-        // 뚜벅뚜벅: 걸음 가운데에서 몸이 살짝 들렸다가 발을 디디며 내려앉는다.
+        // 뚜벅 걸음의 상하 움직임
         val stomp = if (u.plodFps > 0f && u.pose == Pose.MOVE) 7f * sin(u.stepFrac * PI.toFloat()) else 0f
         val bottom = GROUND_Y + (if (u.team == Team.UNIT) 20f else 30f) - stomp
         val s = height / ref.height
         val ax = u.anchors[frame] ?: (bmp.width / 2f)
-        // 대기 중에는 숨 쉬듯 발 기준으로 늘었다 줄어든다.
+        // 대기 중 숨쉬기
         val breath = if (u.pose == Pose.IDLE) 1f + BREATH_AMOUNT * sin(u.age * 2f * PI.toFloat() / BREATH_SECONDS) else 1f
         g.save()
         g.translate(u.x + u.dir * u.lookX, bottom)
@@ -1151,7 +1090,7 @@ class BattleScene(
     }
 
     override fun draw(g: Gfx) {
-        // 맵: 확대하고 카메라만큼 옮긴 좌표계
+        // 맵 (줌 + 카메라)
         g.save()
         if (shake > 0f) {   // 창기사가 강하게 찌르면 화면이 흔들린다. (가장자리가 비지 않게 살짝 확대)
             val pad = 1f + shake * 0.0012f
@@ -1171,7 +1110,7 @@ class BattleScene(
             g.rect(0f, 0f, WORLD_WIDTH, WORLD_HEIGHT, flashPaint)
         }
 
-        // 화면 고정 요소 (제목, UI, 미니맵)
+        // 화면 고정 UI
         g.text(info.title, WORLD_WIDTH / 2f, 70f, titlePaint, shadow = true)
         drawMiniMap(g)
         drawPauseButton(g)
@@ -1184,19 +1123,9 @@ class BattleScene(
         if (result != null) drawResultPopup(g) else if (paused) drawPausePopup(g)
     }
 
-    // 결과 팝업: 승리면 받은 보상을 보여 준다.
     private fun drawResultPopup(g: Gfx) {
         val win = result == Result.WIN
-        uiPaint.style = Paint.Style.FILL
-        uiPaint.color = Color.argb(150, 0, 0, 0)
-        g.rect(0f, 0f, WORLD_WIDTH, WORLD_HEIGHT, uiPaint)
-
-        uiPaint.color = Color.rgb(20, 70, 110)
-        g.roundRect(resultPanel, 28f, uiPaint)
-        uiPaint.style = Paint.Style.STROKE
-        uiPaint.strokeWidth = 5f
-        uiPaint.color = if (win) Color.rgb(255, 215, 110) else Color.rgb(150, 220, 250)
-        g.roundRect(resultPanel, 28f, uiPaint)
+        drawPopupFrame(g, resultPanel, if (win) Color.rgb(255, 215, 110) else Color.rgb(150, 220, 250))
 
         uiTextPaint.textAlign = Paint.Align.CENTER
         uiTextPaint.textSize = 62f
@@ -1221,27 +1150,45 @@ class BattleScene(
             g.text("다시 도전해 보세요", resultPanel.centerX(), resultPanel.top + 205f, uiTextPaint, shadow = true)
         }
 
-        uiPaint.style = Paint.Style.FILL
-        uiPaint.color = if (resultExitArea.pressed) Color.rgb(210, 120, 30) else Color.rgb(245, 150, 40)
-        g.roundRect(resultExit, resultExit.height() / 2f, uiPaint)
-        uiTextPaint.textSize = 40f
-        val fm = uiTextPaint.fontMetrics
-        g.text("스테이지 나가기", resultExit.centerX(), resultExit.centerY() - (fm.ascent + fm.descent) / 2f, uiTextPaint, shadow = true)
+        drawExitButton(g, resultExit, resultExitArea.pressed)
 
         graph?.draw(g)
     }
 
-    // "아이콘 +개수" 한 줄 (가운데 정렬)
-    private fun drawReward(g: Gfx, c: Currency, amount: Int, y: Float) {
-        CurrencyIcon.draw(g, c, resultPanel.centerX() - 90f, y, 22f)
-        uiTextPaint.textSize = 44f
-        uiTextPaint.textAlign = Paint.Align.LEFT
+    // 어두운 배경 + 팝업 창
+    private fun drawPopupFrame(g: Gfx, panel: RectF, border: Int) {
+        uiPaint.style = Paint.Style.FILL
+        uiPaint.color = Color.argb(150, 0, 0, 0)
+        g.rect(0f, 0f, WORLD_WIDTH, WORLD_HEIGHT, uiPaint)
+        uiPaint.color = Color.rgb(20, 70, 110)
+        g.roundRect(panel, 28f, uiPaint)
+        uiPaint.style = Paint.Style.STROKE
+        uiPaint.strokeWidth = 5f
+        uiPaint.color = border
+        g.roundRect(panel, 28f, uiPaint)
+    }
+
+    private fun drawExitButton(g: Gfx, r: RectF, pressed: Boolean) {
+        uiPaint.style = Paint.Style.FILL
+        uiPaint.color = if (pressed) Color.rgb(210, 120, 30) else Color.rgb(245, 150, 40)
+        g.roundRect(r, r.height() / 2f, uiPaint)
+        drawLabel(g, "스테이지 나가기", r.centerX(), r.centerY(), 40f)
+    }
+
+    // (x, y)가 글씨 세로 중앙. 쓴 뒤 정렬은 CENTER로 복귀
+    private fun drawLabel(g: Gfx, text: String, x: Float, y: Float, size: Float, align: Paint.Align = Paint.Align.CENTER) {
+        uiTextPaint.textSize = size
+        uiTextPaint.textAlign = align
         val fm = uiTextPaint.fontMetrics
-        g.text("${c.label} +$amount", resultPanel.centerX() - 50f, y - (fm.ascent + fm.descent) / 2f, uiTextPaint, shadow = true)
+        g.text(text, x, y - (fm.ascent + fm.descent) / 2f, uiTextPaint, shadow = true)
         uiTextPaint.textAlign = Paint.Align.CENTER
     }
 
-    // 일시정지 버튼
+    private fun drawReward(g: Gfx, c: Currency, amount: Int, y: Float) {
+        CurrencyIcon.draw(g, c, resultPanel.centerX() - 90f, y, 22f)
+        drawLabel(g, "${c.label} +$amount", resultPanel.centerX() - 50f, y, 44f, Paint.Align.LEFT)
+    }
+
     private fun drawPauseButton(g: Gfx) {
         val r = PAUSE_SIZE / 2f * (if (pauseButton.pressed) 0.92f else 1f)
         uiPaint.style = Paint.Style.FILL
@@ -1260,11 +1207,9 @@ class BattleScene(
         g.roundRect(dst, 5f, uiPaint)
     }
 
-    // 재화 표시: 조개 아이콘 + 개수
     private fun drawShells(g: Gfx) {
         drawPanelBox(g, shellRect, SHELL_H / 2f)
         drawShellIcon(g, shellRect.left + SHELL_H / 2f + 4f, shellRect.centerY() + SHELL_H * 0.12f, SHELL_H * 0.36f)
-        // "현재 / 총량": 총량(생산 가능한 최대치)은 작게 오른쪽에 붙인다.
         uiTextPaint.textAlign = Paint.Align.RIGHT
         uiTextPaint.textSize = 26f
         uiTextPaint.color = Color.rgb(170, 225, 240)
@@ -1277,7 +1222,7 @@ class BattleScene(
         g.text(shells.toInt().toString(), shellRect.right - 26f - capW - 10f, baseline + 6f, uiTextPaint, shadow = true)
     }
 
-    // 조개 아이콘 (cx, cy = 경첩 자리, r = 반지름)
+    // 조개 아이콘 (cx, cy = 경첩)
     private fun drawShellIcon(g: Gfx, cx: Float, cy: Float, r: Float) {
         dst.set(cx - r, cy - r, cx + r, cy + r)
         uiPaint.style = Paint.Style.FILL
@@ -1292,7 +1237,6 @@ class BattleScene(
         }
     }
 
-    // 소환 칸
     private fun drawSummonPanel(g: Gfx) {
         drawPanelBox(g, summonPanel, 18f)
         for (row in 0 until SLOT_ROWS) for (col in 0 until SLOT_COLS) {
@@ -1303,7 +1247,7 @@ class BattleScene(
             uiPaint.color = Color.argb(120, 120, 200, 235)
             g.roundRect(dst, 10f, uiPaint)
 
-            // 수호자가 있으면 초상화를 칸 모양으로 잘라 넣고 등급 색 테두리를 두른다.
+            // 초상화 + 등급 색 테두리
             val idx = row * SLOT_COLS + col
             val unit = slotUnits[idx]
             if (unit != null) {
@@ -1334,7 +1278,7 @@ class BattleScene(
                     uiPaint.color = Color.argb((255 * k).toInt(), 255, 255, 255)
                     g.roundRect(dst.left - e, dst.top - e, dst.right + e, dst.bottom + e, 10f + e, uiPaint)
                 }
-                // 소환에 드는 조개 (모자라면 붉게)
+                // 소환 비용 (모자라면 붉게)
                 uiTextPaint.textAlign = Paint.Align.RIGHT
                 uiTextPaint.textSize = 22f
                 uiTextPaint.color = if (shells >= unit.summonCost) Color.WHITE else Color.rgb(255, 120, 110)
@@ -1344,7 +1288,7 @@ class BattleScene(
         }
     }
 
-    // 조개 레벨업 버튼(왼쪽 아래): 레벨과 다음 레벨까지의 조개. 살 수 있으면 금빛 테두리가 깜빡인다.
+    // 조개 레벨업 버튼 (살 수 있으면 금빛 테두리)
     private fun drawShellUp(g: Gfx) {
         val r = shellUpRect
         val maxed = shellLevel >= SHELL_MAX_LEVEL
@@ -1386,7 +1330,7 @@ class BattleScene(
         }
     }
 
-    // 성 공격 버튼(오른쪽 아래): 쿨타임 동안 부채꼴과 남은 초가 보이고, 끝나면 한 번 반짝인다.
+    // 성 공격 버튼 (쿨타임 부채꼴)
     private fun drawCastleButton(g: Gfx) {
         val cx = castleBtnCx
         val cy = castleBtnCy
@@ -1399,7 +1343,6 @@ class BattleScene(
         uiPaint.color = Color.argb(46, 255, 200, 120)
         g.circle(cx, cy - r * 0.2f, r * 0.72f, uiPaint)
 
-        // 아이콘: 터지는 불꽃
         uiPaint.style = Paint.Style.STROKE
         uiPaint.strokeWidth = 5f
         uiPaint.strokeCap = Paint.Cap.ROUND
@@ -1422,9 +1365,7 @@ class BattleScene(
             cdRect.set(cx - r, cy - r, cx + r, cy + r)
             uiPaint.color = Color.argb(170, 0, 15, 30)
             g.arc(cdRect, -90f + 360f * (1f - remain), 360f * remain, uiPaint)
-            uiTextPaint.textSize = 38f
-            val fm = uiTextPaint.fontMetrics
-            g.text(ceil(castleCooldown).toInt().toString(), cx, cy - (fm.ascent + fm.descent) / 2f, uiTextPaint, shadow = true)
+            drawLabel(g, ceil(castleCooldown).toInt().toString(), cx, cy, 38f)
         }
         val ready = castleCooldown <= 0f
         uiPaint.style = Paint.Style.STROKE
@@ -1442,7 +1383,7 @@ class BattleScene(
         }
     }
 
-    // 쿨타임: 12시에서 시계 방향으로 어두운 부채꼴이 줄어들고 가운데에 남은 초가 보인다. (칸 모양 클립 안에서 호출)
+    // 쿨타임 부채꼴 + 남은 초 (칸 클립 안에서 호출)
     private fun drawCooldown(g: Gfx, box: RectF, left: Float, total: Float) {
         val r = SLOT_SIZE * 0.75f   // 칸 모서리까지 덮는 반지름
         cdRect.set(box.centerX() - r, box.centerY() - r, box.centerX() + r, box.centerY() + r)
@@ -1450,24 +1391,11 @@ class BattleScene(
         uiPaint.style = Paint.Style.FILL
         uiPaint.color = Color.argb(165, 0, 15, 30)
         g.arc(cdRect, -90f + 360f * (1f - remain), 360f * remain, uiPaint)
-        uiTextPaint.textAlign = Paint.Align.CENTER
-        uiTextPaint.textSize = 34f
-        val fm = uiTextPaint.fontMetrics
-        g.text(ceil(left).toInt().toString(), box.centerX(), box.centerY() - (fm.ascent + fm.descent) / 2f, uiTextPaint, shadow = true)
+        drawLabel(g, ceil(left).toInt().toString(), box.centerX(), box.centerY(), 34f)
     }
 
-    // 일시정지 팝업
     private fun drawPausePopup(g: Gfx) {
-        uiPaint.style = Paint.Style.FILL
-        uiPaint.color = Color.argb(150, 0, 0, 0)
-        g.rect(0f, 0f, WORLD_WIDTH, WORLD_HEIGHT, uiPaint)
-
-        uiPaint.color = Color.rgb(20, 70, 110)
-        g.roundRect(pausePanel, 28f, uiPaint)
-        uiPaint.style = Paint.Style.STROKE
-        uiPaint.strokeWidth = 5f
-        uiPaint.color = Color.rgb(150, 220, 250)
-        g.roundRect(pausePanel, 28f, uiPaint)
+        drawPopupFrame(g, pausePanel, Color.rgb(150, 220, 250))
 
         uiTextPaint.textAlign = Paint.Align.CENTER
         uiTextPaint.textSize = 54f
@@ -1485,15 +1413,10 @@ class BattleScene(
         g.line(pauseClose.centerX() + d, pauseClose.centerY() - d, pauseClose.centerX() - d, pauseClose.centerY() + d, uiPaint)
         uiPaint.strokeCap = Paint.Cap.BUTT
 
-        uiPaint.style = Paint.Style.FILL
-        uiPaint.color = if (exitArea.pressed) Color.rgb(210, 120, 30) else Color.rgb(245, 150, 40)
-        g.roundRect(pauseExit, pauseExit.height() / 2f, uiPaint)
-        uiTextPaint.textSize = 40f
-        val fm = uiTextPaint.fontMetrics
-        g.text("스테이지 나가기", pauseExit.centerX(), pauseExit.centerY() - (fm.ascent + fm.descent) / 2f, uiTextPaint, shadow = true)
+        drawExitButton(g, pauseExit, exitArea.pressed)
     }
 
-    // 배경 세 구간을 이어 붙여 그린다. (화면 밖 구간은 건너뜀)
+    // 배경 구간 (화면 밖은 건너뜀)
     private fun drawBackground(g: Gfx) {
         var x = 0f
         for (seg in SEGMENTS) {
@@ -1503,7 +1426,7 @@ class BattleScene(
         }
     }
 
-    // 그림의 srcStart~srcEnd 부분을 맵 x ~ x+w에 그린다. (srcStart > srcEnd면 좌우 반전)
+    // srcStart~srcEnd를 x~x+w에 그린다. (srcStart > srcEnd면 반전)
     private fun drawSegment(g: Gfx, seg: Segment, x: Float, w: Float) {
         val from = min(seg.srcStart, seg.srcEnd)
         val to = max(seg.srcStart, seg.srcEnd)
@@ -1514,7 +1437,7 @@ class BattleScene(
         src.set(left, 0, right, background.height)
         dst.set(x, 0f, x + w, WORLD_HEIGHT)
         g.bitmap(background, src, dst, bitmapPaint)
-        // 줌 아웃하면 그림 아래가 비므로, 그림 맨 아래 띠를 아래로 뒤집어 이어 붙인다.
+        // 줌 아웃 시 빈 아래쪽을 맨 아래 띠를 뒤집어 채운다.
         src.set(left, background.height - (background.height * BG_EXTRA / WORLD_HEIGHT).toInt(), right, background.height)
         g.scale(1f, -1f, 0f, WORLD_HEIGHT)
         dst.set(x, WORLD_HEIGHT - BG_EXTRA, x + w, WORLD_HEIGHT)
@@ -1522,15 +1445,14 @@ class BattleScene(
         g.restore()
     }
 
-    // 요새: 그림자 위에 그린다.
+    // 요새 (그림자 포함)
     private fun drawTower(g: Gfx, bitmap: Bitmap, rect: RectF) {
         dst.set(rect.left - 10f, rect.bottom - 22f, rect.right + 10f, rect.bottom + 14f)
         g.oval(dst, shadowPaint)
         g.bitmap(bitmap, null, rect, bitmapPaint)
     }
 
-    // 아래쪽 가운데의 작은 표시줄: 맵 전체에서 지금 어디를 보고 있는지 알려 준다.
-    // 파란 점 = 아군 요새, 갈색 점 = 적 요새, 흰 테두리 = 현재 화면
+    // 미니맵 (파랑 = 아군 성, 갈색 = 적 성, 흰 테두리 = 현재 화면)
     private fun drawMiniMap(g: Gfx) {
         val barW = 360f
         val barH = 14f
@@ -1555,7 +1477,7 @@ class BattleScene(
         g.roundRect(dst, 6f, barPaint)
     }
 
-    // 두 손가락 확대/축소: 손가락 가운데에 있던 맵 자리가 그대로 그 자리에 머물도록 카메라를 옮긴다.
+    // 핀치 줌 (손가락 중심의 맵 위치 고정)
     override fun onPinch(factor: Float, x: Float, y: Float) {
         if (paused || result != null) return
         dragging = false
@@ -1588,7 +1510,7 @@ class BattleScene(
 
         when (action) {
             MotionEvent.ACTION_DOWN -> {
-                // 일시정지 버튼, 재화, 소환 칸 위에서 시작한 터치는 화면을 끌지 않는다.
+                // UI 위에서 시작한 터치는 드래그하지 않는다.
                 dragging = !(hypot(x - pauseCx, y - pauseCy) <= PAUSE_SIZE * 0.7f ||
                     summonPanel.contains(x, y) || shellRect.contains(x, y) || shellUpRect.contains(x, y) ||
                     allyHpRect.contains(x, y) || enemyHpRect.contains(x, y) ||
@@ -1605,7 +1527,7 @@ class BattleScene(
         }
     }
 
-    // 배경 그림의 한 구간. srcStart/srcEnd는 그림 가로를 0~1로 봤을 때의 위치.
+    // 배경 한 구간 (srcStart/srcEnd = 그림 가로 0~1)
     private class Segment(val srcStart: Float, val srcEnd: Float)
 
     private companion object {
@@ -1636,7 +1558,7 @@ class BattleScene(
         val SEGMENTS = listOf(Segment(0f, 0.5f), Segment(0.5f, 0.45f), Segment(0.45f, 1f))
         const val MAP_WIDTH = IMAGE_WIDTH * (0.5f + 0.05f + 0.55f)   // 맵 전체 가로 길이 (1760)
 
-        // 한 걸음 동안 나아가는 거리 (맵 길이). 창기사는 달리기 속도 150과 데모의 걸음 주기(0.19 / 0.8초)에 맞춘 값이다.
+        // 한 걸음 거리 (창기사 달리기 속도에 맞춤)
         const val RUN_STEP_LENGTH = 35.6f
         const val RUN_TILT = 6.5f           // 달리는 적이 앞으로 기울이는 각도 (도)
 
@@ -1644,8 +1566,6 @@ class BattleScene(
         val DEATH_STEPS = floatArrayOf(0.14f, 0.16f, 0.18f, 0.22f, 0.26f, 0.36f)   // 쓰러지는 그림별 시간(초)
         val DEATH_TOTAL = DEATH_STEPS.sum() + 0.5f   // 마지막 그림에서 잠깐 머문다.
         const val DEATH_FADE = 0.5f
-        const val OIL_GRAVITY = 900f          // 기름방울이 떨어지는 가속
-        const val OIL_SPLAT_SECONDS = 2.2f    // 기름 자국이 남아 있는 시간
         const val IDLE_FPS = 4f             // 대기 프레임 전환 속도
         const val MOVE_FPS = 8f             // 걷기 프레임 전환 속도
         const val ALLY_STOP_GAP = 80f       // 적 요새 왼쪽에서 이만큼 떨어져 멈춤
@@ -1656,7 +1576,7 @@ class BattleScene(
         const val COMBO_WINDUP_SECONDS = 0.15f   // 연타의 2타째부터의 준비 시간
         const val HIT_MARGIN = 1.3f         // 공격 순간 대상이 사거리의 이 배수 안에 있으면 맞는다.
 
-        // 동작 연결: 포즈 전환 때 그림 겹침 시간 / 동작별 몸 쏠림(맵 길이)과 기울기(도) / 따라가는 속도
+        // 포즈 보간: 겹침 시간 / 쏠림 / 기울기 / 따라가는 속도
         const val FADE_SECONDS = 0.12f
         const val LOOK_EASE = 22f
         const val WINDUP_PULL = 10f
@@ -1666,7 +1586,7 @@ class BattleScene(
         const val KNOCK_PULL = 8f
         const val KNOCK_LEAN = 12f
 
-        // 대기 동작: 숨 쉬기 / 눈 깜빡임
+        // 대기: 숨쉬기 / 눈 깜빡임
         const val BREATH_AMOUNT = 0.015f
         const val BREATH_SECONDS = 2.4f
         const val BLINK_PERIOD = 3.2f
@@ -1676,7 +1596,7 @@ class BattleScene(
 
         const val FLASH_SECONDS = 0.5f      // 소환 쿨타임이 끝났을 때 칸이 반짝이는 시간
 
-        // 수호자 그림 크기와 타격 위치
+        // 수호자 크기, 타격 위치
         const val FISH_1_WIDTH = 150f       // 기본 캐릭터(박치기) 그림 가로
         const val FISH_2_WIDTH = 135f       // 기본 캐릭터 2(물방울) 그림 가로
         const val FISH_HOVER = 52f          // 물고기가 바닥에서 떠 있는 높이
@@ -1688,7 +1608,7 @@ class BattleScene(
         const val RESULT_W = 460f
         const val RESCUE_EXTRA_H = 100f     // 수호자를 구출하는 클리어 결과 팝업이 더 길어지는 높이
 
-        // 물방울: 닿으면 BUBBLE_SLOW_CHANCE 확률로 BUBBLE_SLOW_SECONDS 동안 BUBBLE_SLOW_MUL배 속도(이동/공격)가 된다.
+        // 물방울 슬로우 (확률 / 지속 / 속도 배율)
         const val BUBBLE_SLOW_CHANCE = 0.10f
         const val BUBBLE_SLOW_SECONDS = 2f
         const val BUBBLE_SLOW_MUL = 0.5f
@@ -1702,7 +1622,7 @@ class BattleScene(
         const val BUBBLE_HIT_RANGE = 24f
         const val BUBBLE_LIFE = 2.2f
 
-        // 조개 레벨업: 레벨당 생산 속도 +10%, 총량 +250. 다음 레벨 비용 = BASE + STEP x 현재 레벨
+        // 조개 레벨업: 레벨당 속도 +10%, 총량 +250, 비용 = BASE + STEP x 레벨
         const val SHELL_MAX_LEVEL = 8
         const val SHELL_RATE_BONUS = 0.1f
         const val SHELL_CAPACITY_BONUS = 250
@@ -1723,7 +1643,7 @@ class BattleScene(
         const val LIGHTNING_SCALE = 1.1f    // 번개 그림 배율 (줄기가 하늘 끝에서 바닥까지 닿는다)
         const val LIGHTNING_HIT_Y = 775f    // 번개 그림 안에서 줄기 끝(맞는 자리)의 y
 
-        // 요새 능력치. 움직이거나 공격하지 않고 넉백도 없다.
+        // 요새 능력치
         fun towerStats(hp: Int) = UnitStats(maxHp = hp, attack = 0, range = 0f, speed = 0f, attackInterval = 0f)
 
         const val NET_HEIGHT = 150f
@@ -1744,7 +1664,7 @@ class BattleScene(
         const val TOWER_HEIGHT = 310f    // 요새를 그리는 높이
 
         const val FEET_Y = GROUND_Y + 30f   // 적의 발 높이(맵 좌표). 줌이 바뀌어도 이 높이가 화면의 같은 자리에 온다.
-        // 처음 배율에서 맵 아래를 화면 아래에 맞췄을 때 발이 오는 화면 높이
+        // 기본 배율에서 발이 오는 화면 y
         const val FEET_SCREEN_Y = (FEET_Y - (WORLD_HEIGHT - WORLD_HEIGHT / DEFAULT_ZOOM)) * DEFAULT_ZOOM
         const val ALLY_CENTER_X = 200f   // 아군 요새 중심 x (적 요새는 MAP_WIDTH - 200)
     }

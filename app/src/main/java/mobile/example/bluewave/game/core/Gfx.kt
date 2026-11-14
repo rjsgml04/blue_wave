@@ -17,14 +17,10 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-// OpenGL ES 3.0 배치 2D 렌더러. Scene은 이 클래스로만 그린다. (GL 스레드에서만 호출)
-// 흐름: GameView.onDrawFrame -> begin() -> scene.draw(gfx) -> end()
-//
-// - 모든 도형을 삼각형 정점으로 바꿔 모았다가 GPU에 한꺼번에 보낸다.
-// - 정점 = 위치(x,y) + 그림 좌표(u,v) + 색(r,g,b,a). 도형과 이미지가 같은 셰이더를 쓰고, 도형은 u < 0으로 구분한다.
-// - 이동/확대/회전 행렬은 CPU에서 정점마다 곱한다. (행렬이 바뀌어도 배치가 끊기지 않는다.)
-// - 색은 알파를 미리 곱한 값이고, 블렌딩은 (ONE, ONE_MINUS_SRC_ALPHA)다. (Bitmap과 같은 방식)
-// - Paint는 색/알파/선 굵기/스타일을 담는 값으로만 쓴다. xfermode가 있으면 더하기(밝게 섞기)로 그린다.
+// OpenGL ES 3.0 배치 2D 렌더러 (GL 스레드 전용). begin() -> scene.draw(gfx) -> end()
+// - 도형/이미지를 삼각형 정점으로 모아 한 번에 그린다. 도형은 u < 0으로 구분.
+// - 변환 행렬은 CPU에서 정점마다 곱한다. (배치가 끊기지 않는다.)
+// - 알파 미리 곱한 색, 블렌딩 (ONE, ONE_MINUS_SRC_ALPHA). Paint의 xfermode가 있으면 더하기 블렌딩.
 class Gfx {
 
     // ───────── GL 객체 ─────────
@@ -40,14 +36,24 @@ class Gfx {
         .order(ByteOrder.nativeOrder()).asFloatBuffer()
     private var count = 0   // 모아 둔 정점 수
 
-    // 이미지(Bitmap) -> 텍스처 번호. GL 컨텍스트가 새로 만들어지면 비운다.
+    // Bitmap -> 텍스처 번호 (컨텍스트가 새로 만들어지면 비움)
     private val textures = HashMap<Bitmap, Int>()
 
-    private class TextTex(val id: Int, val w: Int, val h: Int, val pad: Float)
+    // 글씨 텍스처 (textW/ascent는 생성 시 한 번만 측정)
+    private class TextTex(val id: Int, val w: Int, val h: Int, val pad: Float, val textW: Float, val ascent: Float)
 
-    // 글씨는 Bitmap 텍스처로 만들어 재사용한다. (오래 안 쓴 것부터 삭제)
-    private val textCache = object : LinkedHashMap<String, TextTex>(256, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TextTex>): Boolean {
+    // 캐시 키 (조회는 probe를 재사용해 할당 없음)
+    private class TextKey(var str: String, var size: Float, var style: Int, var shadow: Boolean, var scale: Float) {
+        override fun equals(other: Any?) = other is TextKey && str == other.str && size == other.size &&
+            style == other.style && shadow == other.shadow && scale == other.scale
+        override fun hashCode() = ((str.hashCode() * 31 + size.hashCode()) * 31 + style) * 31 + (if (shadow) 1 else 0) + scale.hashCode() * 7
+        fun copy() = TextKey(str, size, style, shadow, scale)
+    }
+    private val textProbe = TextKey("", 0f, 0, false, 1f)
+
+    // 글씨 텍스처 LRU 캐시
+    private val textCache = object : LinkedHashMap<TextKey, TextTex>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<TextKey, TextTex>): Boolean {
             if (size <= MAX_TEXTS) return false
             GLES30.glDeleteTextures(1, intArrayOf(eldest.value.id), 0)
             return true
@@ -79,7 +85,7 @@ class Gfx {
 
     // ───────── 수명 주기 ─────────
 
-    // GL 컨텍스트가 (다시) 만들어졌을 때. 셰이더를 만들고 옛 텍스처 번호는 버린다.
+    // GL 컨텍스트 (재)생성 시
     fun onSurfaceCreated() {
         textures.clear()
         textCache.clear()
@@ -110,7 +116,7 @@ class Gfx {
         GLES30.glEnable(GLES30.GL_BLEND)
     }
 
-    // 화면 크기가 정해졌을 때. 월드(1600x800)를 가로세로비를 유지한 채 가운데에 놓는다.
+    // 월드를 비율 유지해 가운데에 놓는다.
     fun onSurfaceChanged(width: Int, height: Int, scale: Float, offsetX: Float, offsetY: Float) {
         surfaceW = width
         surfaceH = height
@@ -119,10 +125,10 @@ class Gfx {
         offY = offsetY
     }
 
-    // 글씨를 화면 해상도에 맞춰 선명하게 만들기 위한 배율
+    // 글씨 해상도 배율
     private val textScale: Float get() = max(1f, worldScale)
 
-    // 한 프레임 시작: 화면을 검게 지우고, 월드 영역에만 그리도록 설정한다.
+    // 프레임 시작: 화면을 지우고 월드 영역만 그리게 설정
     fun begin() {
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
         GLES30.glViewport(0, 0, surfaceW, surfaceH)
@@ -137,7 +143,7 @@ class Gfx {
         GLES30.glBindVertexArray(vao)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
 
-        m = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f)
+        m[0] = 1f; m[1] = 0f; m[2] = 0f; m[3] = 0f; m[4] = 1f; m[5] = 0f
         stack.clear()
         stencilOn = false
         GLES30.glDisable(GLES30.GL_STENCIL_TEST)
@@ -184,14 +190,14 @@ class Gfx {
         m[1] *= sy; m[4] *= sy
     }
 
-    // (px, py)를 기준으로 확대/축소
+    // (px, py) 기준 확대/축소
     fun scale(sx: Float, sy: Float, px: Float, py: Float) {
         translate(px, py)
         scale(sx, sy)
         translate(-px, -py)
     }
 
-    // (px, py)를 기준으로 시계 방향 회전 (도)
+    // (px, py) 기준 시계 방향 회전 (도)
     fun rotate(degrees: Float, px: Float, py: Float) {
         val rad = degrees * PI.toFloat() / 180f
         val c = cos(rad)
@@ -210,7 +216,7 @@ class Gfx {
 
     // ───────── 클립 ─────────
 
-    // 사각형 밖은 그리지 않는다. (회전이 없는 변환에서만 정확하다)
+    // 사각형 밖 클립 (회전 없는 변환에서만 정확)
     fun clipRect(r: RectF) {
         flush()
         val x1 = offX + tx(r.left, r.top) * worldScale
@@ -224,7 +230,7 @@ class Gfx {
         applyScissor()
     }
 
-    // 둥근 사각형 모양 밖은 그리지 않는다. (스텐실 버퍼 사용. 겹쳐서 쓸 수는 없다.)
+    // 둥근 사각형 클립 (스텐실, 중첩 불가)
     fun clipRoundRect(r: RectF, radius: Float) {
         flush()
         GLES30.glEnable(GLES30.GL_STENCIL_TEST)
@@ -252,7 +258,7 @@ class Gfx {
 
     // ───────── 이미지 ─────────
 
-    // 이미지의 src 부분(null이면 전체)을 dst 자리에 그린다. paint의 알파/색이 이미지에 곱해진다.
+    // src 부분(null = 전체)을 dst에 그린다. paint의 알파가 곱해진다.
     fun bitmap(bmp: Bitmap, src: Rect?, dst: RectF, paint: Paint? = null) {
         setAdditive(paint?.xfermode != null)   // 빛(glow) 뒤에 그려도 이미지는 보통 방식으로 그려진다.
         val tint = if (paint == null) Color.WHITE else Color.argb(paint.alpha, 255, 255, 255)   // 이미지 원색 유지, 알파만 사용
@@ -265,7 +271,7 @@ class Gfx {
     private fun textureOf(bmp: Bitmap): Int = textures.getOrPut(bmp) { uploadTexture(bmp) }
 
     private fun uploadTexture(bmp: Bitmap): Int {
-        flush()   // 모아 둔 정점이 지금 묶인 텍스처로 먼저 그려지게 한다.
+        flush()   // 쌓인 정점을 먼저 그린다.
         val ids = IntArray(1)
         GLES30.glGenTextures(1, ids, 0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ids[0])
@@ -291,15 +297,15 @@ class Gfx {
         quad(l, t, r, b, u0, v0, u1, v1, color)
     }
 
-    // ───────── 도형 (Paint의 색/스타일/선 굵기를 따른다) ─────────
+    // ───────── 도형 ─────────
 
     fun rect(l: Float, t: Float, r: Float, b: Float, p: Paint) {
         setBlend(p)
         if (p.style == Paint.Style.STROKE) {
             val w = p.strokeWidth / 2f
             val n = 4
-            fillPoints(scratch, l - w, t - w, r + w, t - w, r + w, b + w, l - w, b + w)
-            fillPoints(scratch2, l + w, t + w, r - w, t + w, r - w, b - w, l + w, b - w)
+            quadPoints(scratch, l - w, t - w, r + w, b + w)
+            quadPoints(scratch2, l + w, t + w, r - w, b - w)
             ring(scratch, scratch2, n, p.color)
         } else {
             quad(l, t, r, b, -1f, -1f, -1f, -1f, p.color)
@@ -345,7 +351,7 @@ class Gfx {
         }
     }
 
-    // 타원의 일부(부채꼴, 채우기만). start는 3시 방향에서 시계 방향으로 잰 도(degree)
+    // 부채꼴 (채우기만). start = 3시 방향 기준 시계 방향 도
     fun arc(r: RectF, start: Float, sweep: Float, p: Paint) {
         setBlend(p)
         val rx = r.width() / 2f
@@ -355,7 +361,7 @@ class Gfx {
         fan(r.centerX(), r.centerY(), scratch, n, false, p.color)
     }
 
-    // 굵은 선. paint.strokeCap이 ROUND이면 끝을 둥글게 한다.
+    // 굵은 선 (strokeCap = ROUND면 끝이 둥글다)
     fun line(x1: Float, y1: Float, x2: Float, y2: Float, p: Paint) {
         setBlend(p)
         val w = p.strokeWidth / 2f
@@ -374,14 +380,14 @@ class Gfx {
         }
     }
 
-    // 점들을 이은 꺾은선. points = [x0,y0,x1,y1,...]
+    // 꺾은선. points = [x0,y0,x1,y1,...]
     fun polyline(points: FloatArray, pointCount: Int, p: Paint) {
         for (i in 0 until pointCount - 1) {
             line(points[i * 2], points[i * 2 + 1], points[i * 2 + 2], points[i * 2 + 3], p)
         }
     }
 
-    // 채워진 다각형. 점들의 평균 지점에서 부채꼴로 나누므로 볼록하거나, 그 지점에서 모든 점이 보이는 별 모양이어야 한다.
+    // 채운 다각형 (평균점에서 부채꼴로 나누므로 볼록/별 모양만)
     fun polygon(points: FloatArray, pointCount: Int, p: Paint) {
         setBlend(p)
         var cx = 0f
@@ -397,7 +403,7 @@ class Gfx {
         if (p.style == Paint.Style.STROKE) polyline(path.points, path.count, p) else polygon(path.points, path.count, p)
     }
 
-    // 가운데가 진하고 가장자리로 갈수록 투명해지는 빛. 밝게 섞는(더하기) 방식으로 그린다.
+    // 가장자리로 갈수록 투명한 빛 (더하기 블렌딩)
     fun glow(cx: Float, cy: Float, radius: Float, color: Int) {
         setAdditive(true)
         val seg = segmentsFor(radius)
@@ -412,22 +418,20 @@ class Gfx {
 
     // ───────── 글씨 ─────────
 
-    // (x, y)는 글씨 기준선. 정렬은 paint.textAlign을 따른다. shadow=true면 어두운 그림자를 붙인다.
+    // (x, y) = 글씨 기준선. 정렬은 paint.textAlign
     fun text(str: String, x: Float, y: Float, p: Paint, shadow: Boolean = false) {
         if (str.isEmpty()) return
         setBlend(p)
         val ps = textScale
-        val key = "$str|${p.textSize}|${p.typeface?.style}|$shadow|$ps"
-        val tex = textCache.getOrPut(key) { makeTextTexture(str, p, shadow, ps) }
+        textProbe.apply { this.str = str; size = p.textSize; style = p.typeface?.style ?: 0; this.shadow = shadow; scale = ps }
+        val tex = textCache[textProbe] ?: makeTextTexture(str, p, shadow, ps).also { textCache[textProbe.copy()] = it }
 
-        val fm = p.fontMetrics
-        val textW = p.measureText(str)
         val left = when (p.textAlign) {
-            Paint.Align.CENTER -> x - textW / 2f
-            Paint.Align.RIGHT -> x - textW
+            Paint.Align.CENTER -> x - tex.textW / 2f
+            Paint.Align.RIGHT -> x - tex.textW
             else -> x
         } - tex.pad / ps
-        val top = y - (tex.pad - fm.ascent * ps) / ps
+        val top = y - (tex.pad - tex.ascent * ps) / ps
         bindTexture(tex.id)
         quad(left, top, left + tex.w / ps, top + tex.h / ps, 0f, 0f, 1f, 1f, p.color)
     }
@@ -449,7 +453,8 @@ class Gfx {
         android.graphics.Canvas(bmp).drawText(str, pad, pad - fm.ascent, p)   // 글씨 그림만 만드는 용도 (화면에는 그리지 않는다)
         val id = uploadTexture(bmp)
         bmp.recycle()
-        return TextTex(id, w, h, pad)
+        val base = Paint(src)   // 원래 크기 기준 측정
+        return TextTex(id, w, h, pad, base.measureText(str), base.fontMetrics.ascent)
     }
 
     // ───────── 정점 만들기 ─────────
@@ -501,7 +506,7 @@ class Gfx {
         fan(cx, cy, scratch2, n - 1, true, color)
     }
 
-    // 가운데(cx, cy)에서 점들로 삼각형을 이어 붙인다. closed면 마지막 점과 첫 점도 잇는다.
+    // 중심에서 점들로 삼각형 부채꼴 (closed면 마지막-첫 점도 연결)
     private fun fan(cx: Float, cy: Float, pts: FloatArray, n: Int, closed: Boolean, color: Int) {
         val last = if (closed) n else n - 1
         for (i in 0 until last) {
@@ -510,7 +515,7 @@ class Gfx {
         }
     }
 
-    // 바깥 둘레와 안쪽 둘레(점 개수 같음) 사이를 띠로 채운다. (테두리)
+    // 바깥/안쪽 둘레 사이를 띠로 채운다. (테두리)
     private fun ring(outer: FloatArray, inner: FloatArray, n: Int, color: Int) {
         for (i in 0 until n) {
             val j = (i + 1) % n
@@ -519,13 +524,13 @@ class Gfx {
         }
     }
 
-    private fun fillPoints(out: FloatArray, vararg v: Float) {
-        for (i in v.indices) out[i] = v[i]
+    private fun quadPoints(o: FloatArray, l: Float, t: Float, r: Float, b: Float) {
+        o[0] = l; o[1] = t; o[2] = r; o[3] = t; o[4] = r; o[5] = b; o[6] = l; o[7] = b
     }
 
     private fun segmentsFor(radius: Float) = (8 + sqrt(radius) * 3f).toInt().coerceIn(12, MAX_SEGMENTS)
 
-    // 타원 위의 점을 start부터 sweep도만큼 seg개 구간으로 만든다. (점은 seg+1개)
+    // 타원 위 점 seg+1개 (start부터 sweep도)
     private fun ellipsePoints(out: FloatArray, cx: Float, cy: Float, rx: Float, ry: Float,
                               seg: Int, start: Float, sweep: Float): Int {
         val s = start * PI.toFloat() / 180f
@@ -538,7 +543,7 @@ class Gfx {
         return seg + 1
     }
 
-    // 둥근 사각형의 둘레 점. 네 모서리를 각각 CORNER_SEGS+1개 점으로 근사한다.
+    // 둥근 사각형 둘레 점
     private fun roundRectPoints(out: FloatArray, l: Float, t: Float, r: Float, b: Float, radius: Float): Int {
         val rad = max(0f, min(radius, min(r - l, b - t) / 2f))
         val centers = floatArrayOf(l + rad, t + rad, r - rad, t + rad, r - rad, b - rad, l + rad, b - rad)
@@ -555,7 +560,7 @@ class Gfx {
         return n
     }
 
-    // 모아 둔 정점을 GPU에 보내 그린다.
+    // 쌓인 정점을 GPU로 그린다.
     private fun flush() {
         if (count == 0) return
         vertexBuffer.clear()
