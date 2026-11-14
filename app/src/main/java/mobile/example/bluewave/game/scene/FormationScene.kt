@@ -14,6 +14,7 @@ import mobile.example.bluewave.game.core.Gfx
 import mobile.example.bluewave.game.core.Scene
 import mobile.example.bluewave.game.data.CharacterData
 import mobile.example.bluewave.game.data.Characters
+import mobile.example.bluewave.game.data.Formation
 import mobile.example.bluewave.game.data.Grade
 import mobile.example.bluewave.game.data.PlayerData
 import kotlin.math.max
@@ -52,11 +53,11 @@ class FormationScene(private val onBack: () -> Unit) : Scene {
     private val cards = Characters.all
         .sortedWith(compareByDescending<CharacterData> { it.unlocked }.thenByDescending { it.grade.ordinal })
         .take(GRID_COLS * GRID_ROWS)
-    private val slots = PlayerData.formation().toMutableList()
-    private var selected: CharacterData = slots.firstNotNullOfOrNull { id -> id?.let { Characters.byId(it) } } ?: cards.first()
+    private val formation = PlayerData.formation()
+    private var selected: CharacterData = formation.ids.firstNotNullOfOrNull { id -> id?.let { Characters.byId(it) } } ?: cards.first()
 
     private val panelRect = RectF(40f, 335f, 1240f, 782f)
-    private val slotRects = List(PlayerData.FORMATION_SIZE) { i ->
+    private val slotRects = List(Formation.SIZE) { i ->
         val l = SLOT_LEFT + i * (SLOT_SIZE + SLOT_GAP)
         RectF(l, SLOT_TOP, l + SLOT_SIZE, SLOT_TOP + SLOT_SIZE)
     }
@@ -77,9 +78,9 @@ class FormationScene(private val onBack: () -> Unit) : Scene {
     private var toast = ""
     private var toastTime = 0f
 
-    private fun equipped(c: CharacterData) = slots.contains(c.id)
+    private fun equipped(c: CharacterData) = formation.has(c.id)
 
-    private fun save() = PlayerData.setFormation(slots)
+    private fun save() = PlayerData.setFormation(formation)
 
     private fun showToast(msg: String) {
         toast = msg
@@ -87,23 +88,11 @@ class FormationScene(private val onBack: () -> Unit) : Scene {
     }
 
     private fun equip(c: CharacterData) {
-        if (equipped(c)) return
-        val i = slots.indexOf(null)
-        if (i < 0) {
-            showToast("슬롯이 가득 찼어요. 해제한 뒤 편성하세요")
-            return
-        }
-        slots[i] = c.id
-        save()
+        if (formation.equip(c.id)) save() else if (!equipped(c)) showToast("슬롯이 가득 찼어요. 해제한 뒤 편성하세요")
     }
 
     private fun unequip(c: CharacterData) {
-        if (slots.count { it != null } <= 1) {
-            showToast("최소 1명은 편성해야 해요")
-            return
-        }
-        slots[slots.indexOf(c.id)] = null
-        save()
+        if (formation.unequip(c.id)) save() else showToast("최소 1명은 편성해야 해요")
     }
 
     override fun update(dt: Float) {
@@ -121,7 +110,7 @@ class FormationScene(private val onBack: () -> Unit) : Scene {
         g.bitmap(ribbon, null, dst, imgPaint)
         Ui.text(g, "수호자 편성", RIBBON_CX, 8f + dst.height() * 0.36f, 34f, Color.rgb(70, 45, 20), shadow = false)
 
-        for (i in slots.indices) drawSlot(g, i)
+        for (i in 0 until Formation.SIZE) drawSlot(g, i)
         Ui.text(g, "카드를 눌러 고르고, 편성 버튼이나 빈 슬롯으로 배치하세요", 640f, 308f, 20f, Color.rgb(200, 232, 250))
 
         Ui.nineSlice(g, panel, panelRect.left, panelRect.top, panelRect.right, panelRect.bottom, 130, 70f)
@@ -166,7 +155,7 @@ class FormationScene(private val onBack: () -> Unit) : Scene {
 
     private fun drawSlot(g: Gfx, i: Int) {
         val r = slotRects[i]
-        val c = slots[i]?.let { Characters.byId(it) }
+        val c = formation[i]?.let { Characters.byId(it) }
         if (c == null) {
             g.bitmap(slotEmpty, null, r, imgPaint)
         } else {
@@ -263,12 +252,11 @@ class FormationScene(private val onBack: () -> Unit) : Scene {
         }
         for ((i, area) in slotAreas.withIndex()) {
             if (!area.onTouch(action, x, y)) continue
-            val id = slots[i]
+            val id = formation[i]
             if (id != null) {
                 selected = Characters.byId(id) ?: selected          // 채워진 슬롯: 그 수호자를 고른다.
-            } else if (selected.unlocked && !equipped(selected)) {
-                slots[i] = selected.id                              // 빈 슬롯: 고른 수호자를 넣는다.
-                save()
+            } else if (selected.unlocked && formation.place(i, selected.id)) {
+                save()                                              // 빈 슬롯: 고른 수호자를 넣는다. (다른 칸에 있으면 옮긴다.)
             }
         }
         if (buttonArea.onTouch(action, x, y)) {

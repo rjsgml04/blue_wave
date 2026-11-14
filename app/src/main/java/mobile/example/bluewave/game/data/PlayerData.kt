@@ -175,20 +175,19 @@ object PlayerData {
 
     // ───────── 전투 편성 ─────────
 
-    const val FORMATION_SIZE = 5
-
     // 전투 소환 칸 5개에 넣은 수호자 id (null = 빈 칸). 저장된 적이 없으면 보유한 수호자를 등급 높은 순으로 채운다.
-    fun formation(): List<String?> {
+    // 보유하지 않았거나 없어진 수호자, 중복은 걸러낸다.
+    fun formation(): Formation {
         val saved = prefs.getString("formation", null)
-        val ids = if (saved == null) Characters.ownedAll().map { it.id }
-        else saved.split(',').map { it.trim() }
-        return List(FORMATION_SIZE) { i ->
-            ids.getOrNull(i)?.takeIf { id -> Characters.byId(id)?.unlocked == true }
-        }
+        val ids = if (saved == null) Characters.ownedAll().map { it.id } else saved.split(',').map { it.trim() }
+        val seen = HashSet<String>()
+        return Formation(ids.take(Formation.SIZE).map { id ->
+            id.takeIf { Characters.byId(it)?.unlocked == true && seen.add(it) }
+        })
     }
 
-    fun setFormation(ids: List<String?>) {
-        prefs.edit().putString("formation", ids.take(FORMATION_SIZE).joinToString(",") { it ?: "-" }).apply()
+    fun setFormation(f: Formation) {
+        prefs.edit().putString("formation", f.ids.joinToString(",") { it ?: "-" }).apply()
     }
 
     // ───────── 수호자 레벨 ─────────

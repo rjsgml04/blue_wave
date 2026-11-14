@@ -31,6 +31,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    testOptions {
+        // JVM 단위 테스트에서 Color 같은 안드로이드 클래스를 호출해도 죽지 않고 기본값을 돌려준다.
+        unitTests.isReturnDefaultValues = true
+    }
     // 이미지와 소리를 종류별 폴더에 나눠 두기 위한 설정.
     // 안드로이드는 res 안에 하위 폴더를 허용하지 않아서, 폴더마다 res 폴더 하나로 등록한다.
     // (각 폴더 안의 drawable-nodpi / raw 구조는 그대로여야 한다.)

@@ -195,7 +195,7 @@ class BattleScene(
     private val enemyCastleUnit = units[1]
 
     // 소환 칸 (null = 빈 칸). 편성 화면에서 정한 수호자
-    private val slotUnits = Array(SLOT_COLS * SLOT_ROWS) { i -> PlayerData.formation().getOrNull(i)?.let { Characters.byId(it) } }
+    private val slotUnits = PlayerData.formation().let { f -> Array(SLOT_COLS * SLOT_ROWS) { i -> f.ids.getOrNull(i)?.let { Characters.byId(it) } } }
     private val slotAreas = List(SLOT_COLS * SLOT_ROWS) { i ->
         PressArea { x, y -> !paused && result == null && slotUnits[i] != null && slotRect(i).contains(x, y) }
     }
