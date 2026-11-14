@@ -22,6 +22,7 @@ import mobile.example.bluewave.game.scene.FormationScene
 import mobile.example.bluewave.game.scene.GachaScene
 import mobile.example.bluewave.game.scene.JournalScene
 import mobile.example.bluewave.game.scene.OctopusShopScene
+import mobile.example.bluewave.game.scene.RaidScene
 import mobile.example.bluewave.game.scene.SortGameScene
 import mobile.example.bluewave.game.scene.LobbyScene
 import mobile.example.bluewave.game.scene.StageSelectScene
@@ -68,7 +69,8 @@ class MainActivity : ComponentActivity() {
                 onBounty = { gameView.changeScene { BountyScene(onBack = { showLobby() }) } },
                 onSort = { gameView.changeScene { SortGameScene(onBack = { showLobby() }) } },
                 onShop = { gameView.changeScene { OctopusShopScene(onBack = { showLobby() }) } },
-                onFormation = { gameView.changeScene { FormationScene(onBack = { showLobby() }) } }
+                onFormation = { gameView.changeScene { FormationScene(onBack = { showLobby() }) } },
+                onRaid = { gameView.changeScene { RaidScene(onBack = { showLobby() }) } }
             )
         }
     }

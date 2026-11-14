@@ -36,7 +36,8 @@ class LobbyScene(
     private val onBounty: () -> Unit,
     private val onSort: () -> Unit,
     private val onShop: () -> Unit,
-    private val onFormation: () -> Unit
+    private val onFormation: () -> Unit,
+    private val onRaid: () -> Unit
 ) : Scene {
 
     private val bg = Assets.bitmap(R.drawable.background_lobby)
@@ -61,7 +62,8 @@ class LobbyScene(
         DailyButton("바다 일지", DAILY_X0, { onJournal() }),
         DailyButton("수배서", DAILY_X0 + DAILY_GAP, { onBounty() }),
         DailyButton("분류 게임", DAILY_X0 + 2 * DAILY_GAP, { onSort() }),
-        DailyButton("문어 상인", DAILY_X0 + 3 * DAILY_GAP, { onShop() })
+        DailyButton("문어 상인", DAILY_X0 + 3 * DAILY_GAP, { onShop() }),
+        DailyButton("레이드", DAILY_X0 + 4 * DAILY_GAP, { onRaid() })
     )
 
     // ───────── 메뉴 ─────────
@@ -361,6 +363,7 @@ class LobbyScene(
                 0 -> R.drawable.interface_journal_clam_half
                 1 -> R.drawable.interface_bounty_stamp
                 2 -> R.drawable.interface_sort_bin_plastic
+                4 -> R.drawable.interface_raid_icon
                 else -> if (merchant == Merchant.PIRATE) R.drawable.interface_octopus_pirate_portrait else R.drawable.interface_octopus_merchant_portrait
             }
             if (i == 3 && merchant != null) g.glow(b.cx, DAILY_Y, DAILY_R * 1.7f, Color.argb((80 + 60 * sin(time * 4f)).toInt(), 255, 210, 100))
@@ -368,7 +371,7 @@ class LobbyScene(
             val alert = when (i) {
                 0 -> !DailyData.journalClaimedToday()
                 1 -> DailyData.bountyAlert()
-                2 -> false
+                2, 4 -> false
                 else -> merchant != null
             }
             if (alert) Ui.alertDot(g, b.cx + DAILY_R * 0.8f, DAILY_Y - DAILY_R * 0.8f)
