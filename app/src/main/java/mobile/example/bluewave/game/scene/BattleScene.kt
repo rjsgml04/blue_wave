@@ -109,7 +109,8 @@ class BattleScene(
         val drawHeight: Float = NET_HEIGHT,  // 적 그림을 그리는 높이
         val death: List<Int> = emptyList(),  // 쓰러질 때 보여 줄 그림 (없으면 바로 사라진다.)
         val plodFps: Float = 0f,             // 0보다 크면 뚜벅뚜벅 걷는다.
-        val mortar: Boolean = false          // 공격이 박격포탄 (즉시 피해 대신 포탄을 쏜다.)
+        val mortar: Boolean = false,         // 공격이 박격포탄 (즉시 피해 대신 포탄을 쏜다.)
+        val guard: Boolean = false           // 방패 수호 (맞으면 방어막이 번쩍인다.)
     ) {
         // 한 걸음 진행도 0~1
         val stepFrac: Float get() = (age * plodFps / 3f) % 1f
@@ -122,6 +123,7 @@ class BattleScene(
         var slowTime = 0f        // 번개에 맞아 느려진 채로 남은 시간
         var bubbleSlowTime = 0f  // 물방울에 맞아 느려진 채로 남은 시간 (이동과 공격이 절반 속도)
         var lastHitBy: String? = null   // 마지막으로 이 유닛을 때린 아군 수호자 (처치 기록용, 성 공격이면 null)
+        var blockFlash = 0f      // 방어막이 번쩍이는 남은 시간
         var netTime = 0f         // 그물에 묶여 꼼짝 못 하는 남은 시간
         var netFromX = 0f        // 그물이 날아온 자리 (쓰러진 정예의 x)
         var netFly = 0f          // 그물이 날아오는 데 걸리는 시간
@@ -432,7 +434,7 @@ class BattleScene(
     }
 
     private fun summon(c: CharacterData) {
-        val u = BattleUnit(Team.UNIT, c.id, c.frames, c.anchorX, c.stats.scaled(PlayerData.characterScale(c.id)), allyRect.right)
+        val u = BattleUnit(Team.UNIT, c.id, c.frames, c.anchorX, c.stats.scaled(PlayerData.characterScale(c.id)), allyRect.right, guard = c.guard)
         contrib.getOrPut(c.id) { Stat(c) }
         val motion = makeMotion(c, u)
         if (motion != null) {
@@ -595,6 +597,7 @@ class BattleScene(
             if (u.slowTime > 0f) u.slowTime -= dt
             if (u.bubbleSlowTime > 0f) u.bubbleSlowTime -= dt
             if (u.netTime > 0f) u.netTime -= dt
+            if (u.blockFlash > 0f) u.blockFlash -= dt
             u.fadeTime += dt
         }
         for (u in units) if (u.hp > 0 && !u.structure) {
@@ -740,6 +743,7 @@ class BattleScene(
     private fun dealHit(ownerId: String, ownerTeam: Team, t: BattleUnit, damage: Int) {
         val real = damage.coerceIn(0, max(0, t.hp))
         hit(t, damage)
+        if (t.guard) t.blockFlash = BLOCK_FLASH_SECONDS
         if (ownerTeam == Team.UNIT) {
             contrib[ownerId]?.let { it.dealt += real }
             if (t.team == Team.ENEMY && !t.structure) t.lastHitBy = ownerId
@@ -1003,9 +1007,46 @@ class BattleScene(
         }
         if (u.elite) drawEliteAura(g, u)
         drawFrame(g, u, frameOf(u, u.pose), 255)
+        if (u.guard) drawBarrier(g, u)
         // 직전 그림을 겹쳐 서서히 지운다.
         if (u.fadeTime < FADE_SECONDS) drawFrame(g, u, u.prevFrame, ((1f - u.fadeTime / FADE_SECONDS) * 255f).toInt())
         drawNetOn(g, u)
+    }
+
+    // 방패 거북이의 방어막: 수비 자세에서 앞에 옅게 떠 있고, 맞으면 번쩍이며 파동이 퍼진다.
+    private fun drawBarrier(g: Gfx, u: BattleUnit) {
+        val hit = (u.blockFlash / BLOCK_FLASH_SECONDS).coerceIn(0f, 1f)
+        if (u.pose != Pose.IDLE && hit <= 0f) return
+        val pulse = 0.5f + 0.5f * sin(time * 4f)
+        val alpha = 0.22f + 0.12f * pulse + 0.7f * hit
+        val cx = u.x + BARRIER_X
+        val cy = GROUND_Y + 20f - BARRIER_Y
+        uiPaint.style = Paint.Style.STROKE
+        uiPaint.strokeCap = Paint.Cap.ROUND
+        uiPaint.strokeWidth = 4f + 6f * hit
+        uiPaint.color = Color.argb((255 * alpha.coerceAtMost(1f)).toInt(), 120, 245, 255)
+        arcPoints(cx, cy, 21f + 9f * hit, 85f)
+        g.polyline(arcBuf, ARC_POINTS, uiPaint)
+        if (hit > 0f) {
+            val v = 1f - hit   // 0 = 막 맞음 ~ 1 = 끝
+            uiPaint.strokeWidth = 4f * hit + 1f
+            uiPaint.color = Color.argb((255 * hit).toInt(), 160, 250, 255)
+            arcPoints(cx + 8f, cy, 20f + v * 60f, 40f + v * 85f)
+            g.polyline(arcBuf, ARC_POINTS, uiPaint)
+            g.glow(cx + 6f, cy, 60f * hit + 10f, Color.argb((230 * hit).toInt(), 150, 240, 255))
+        }
+        uiPaint.strokeCap = Paint.Cap.BUTT
+        uiPaint.style = Paint.Style.FILL
+    }
+
+    // 앞쪽(오른쪽)을 향한 타원 호의 점들 (-66도 ~ 66도)
+    private val arcBuf = FloatArray(ARC_POINTS * 2)
+    private fun arcPoints(cx: Float, cy: Float, rx: Float, ry: Float) {
+        for (i in 0 until ARC_POINTS) {
+            val a = -1.15f + 2.3f * i / (ARC_POINTS - 1)
+            arcBuf[i * 2] = cx + cos(a) * rx
+            arcBuf[i * 2 + 1] = cy + sin(a) * ry
+        }
     }
 
     // 그물에 묶인 유닛 위에 그물을 겹친다.
@@ -1584,6 +1625,10 @@ class BattleScene(
         const val RUN_TILT = 6.5f           // 달리는 적이 앞으로 기울이는 각도 (도)
 
         const val ALLY_HEIGHT = 170f
+        const val BLOCK_FLASH_SECONDS = 0.45f   // 방어막이 번쩍이는 시간
+        const val BARRIER_X = 85f               // 방어막 위치 (몸 앞 / 바닥 위)
+        const val BARRIER_Y = 100f
+        const val ARC_POINTS = 14
         const val MORTAR_MOUTH_X = 86f     // 박격포 입구 위치 (몸 앞 / 바닥 위)
         const val MORTAR_MOUTH_Y = 141f
         const val MORTAR_RADIUS = 90f      // 포탄 폭발 반경

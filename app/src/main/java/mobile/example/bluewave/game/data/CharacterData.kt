@@ -41,7 +41,8 @@ class CharacterData(
     val summonCooldown: Float,                   // 소환 쿨타임(초)
     val anchorX: Map<Int, Float> = emptyMap(),   // 그림별 발 위치(가로, 그림 픽셀). 없으면 그림 가운데
     val unlockStage: String? = null,             // 이 스테이지를 클리어하면 구출된다. (null이면 아래 gacha 여부를 따른다.)
-    val gacha: Boolean = false                   // true면 뽑기로만 얻는다. (unlockStage도 gacha도 아니면 처음부터 쓴다.)
+    val gacha: Boolean = false,                  // true면 뽑기로만 얻는다. (unlockStage도 gacha도 아니면 처음부터 쓴다.)
+    val guard: Boolean = false                   // true면 방패 수호 연출 (맞을 때 방어막이 번쩍인다.)
 ) {
     // 쓸 수 있는지: 뽑기 캐릭터는 뽑은 뒤, 스테이지 캐릭터는 그 스테이지를 클리어한 뒤, 나머지는 처음부터
     val unlocked: Boolean
@@ -100,6 +101,28 @@ object Characters {
             summonCost = 200,
             summonCooldown = 5f,
             unlockStage = "1-1"
+        ),
+        // 희귀: 뽑기로만 나온다. 단단한 수비형. 방패로 막고 방패 치기로 반격한다.
+        CharacterData(
+            id = "turtle",
+            name = "방패 거북이",
+            grade = Grade.RARE,
+            portrait = R.drawable.character_turtle_portrait,
+            frames = mapOf(
+                Pose.IDLE to listOf(R.drawable.character_turtle_bash_1),   // 방패를 든 수비 자세
+                Pose.MOVE to listOf(
+                    R.drawable.character_turtle_move_1, R.drawable.character_turtle_move_2, R.drawable.character_turtle_move_3,
+                    R.drawable.character_turtle_move_4, R.drawable.character_turtle_move_5, R.drawable.character_turtle_move_6
+                ),
+                Pose.WINDUP to listOf(R.drawable.character_turtle_bash_1, R.drawable.character_turtle_bash_2),
+                Pose.ATTACK to listOf(R.drawable.character_turtle_bash_3, R.drawable.character_turtle_bash_4),   // 방패 치기
+                Pose.RECOVER to listOf(R.drawable.character_turtle_bash_5, R.drawable.character_turtle_bash_6)
+            ),
+            stats = UnitStats(maxHp = 320, attack = 14, range = 120f, speed = 55f, attackInterval = 2.2f),
+            summonCost = 500,
+            summonCooldown = 12f,
+            gacha = true,
+            guard = true
         ),
         // 전설: 뽑기로만 나온다. 달려가 도약 공격.
         CharacterData(
