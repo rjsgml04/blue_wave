@@ -194,10 +194,8 @@ class BattleScene(
     private val allyCastle = units[0]
     private val enemyCastleUnit = units[1]
 
-    // 소환 칸 (null = 빈 칸). 편성 기능 전까지 등급 높은 순
-    private val slotUnits = arrayOfNulls<CharacterData>(SLOT_COLS * SLOT_ROWS).also {
-        Characters.all.sortedByDescending { c -> c.grade.ordinal }.take(it.size).forEachIndexed { i, c -> it[i] = c }   // 시험용: 얻지 않은 수호자도 전부 편성한다.
-    }
+    // 소환 칸 (null = 빈 칸). 편성 화면에서 정한 수호자
+    private val slotUnits = Array(SLOT_COLS * SLOT_ROWS) { i -> PlayerData.formation().getOrNull(i)?.let { Characters.byId(it) } }
     private val slotAreas = List(SLOT_COLS * SLOT_ROWS) { i ->
         PressArea { x, y -> !paused && result == null && slotUnits[i] != null && slotRect(i).contains(x, y) }
     }

@@ -1,7 +1,9 @@
 package mobile.example.bluewave.game.component
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.annotation.DrawableRes
@@ -64,6 +66,23 @@ object Ui {
         line.strokeWidth = width
         line.strokeCap = Paint.Cap.ROUND
         g.line(x1, y1, x2, y2, line)
+    }
+
+    private val srcR = Rect()
+
+    // 9분할로 늘려 그린다. 네 모서리는 늘리지 않고 (원본 border px -> 화면 b), 변과 가운데만 늘린다.
+    fun nineSlice(g: Gfx, bmp: Bitmap, l: Float, t: Float, rr: Float, b: Float, border: Int, edge: Float) {
+        val w = bmp.width
+        val h = bmp.height
+        val xs = intArrayOf(0, border, w - border, w)
+        val ys = intArrayOf(0, border, h - border, h)
+        val dx = floatArrayOf(l, l + edge, rr - edge, rr)
+        val dy = floatArrayOf(t, t + edge, b - edge, b)
+        for (row in 0 until 3) for (col in 0 until 3) {
+            srcR.set(xs[col], ys[row], xs[col + 1], ys[row + 1])
+            r.set(dx[col], dy[row], dx[col + 1], dy[row + 1])
+            g.bitmap(bmp, srcR, r, imgPaint)
+        }
     }
 
     // 배경 그림 + 어둡게 덮기

@@ -187,6 +187,8 @@ object Characters {
         )
     )
 
+    fun byId(id: String): CharacterData? = all.firstOrNull { it.id == id }
+
     // 뽑기에서 나오는 수호자
     val gachaPool: List<CharacterData> get() = all.filter { it.gacha }
 

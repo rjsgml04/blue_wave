@@ -18,6 +18,7 @@ import mobile.example.bluewave.game.data.PlayerData
 import mobile.example.bluewave.game.data.StageInfo
 import mobile.example.bluewave.game.scene.BattleScene
 import mobile.example.bluewave.game.scene.BountyScene
+import mobile.example.bluewave.game.scene.FormationScene
 import mobile.example.bluewave.game.scene.GachaScene
 import mobile.example.bluewave.game.scene.JournalScene
 import mobile.example.bluewave.game.scene.OctopusShopScene
@@ -66,7 +67,8 @@ class MainActivity : ComponentActivity() {
                 onJournal = { gameView.changeScene { JournalScene(onBack = { showLobby() }) } },
                 onBounty = { gameView.changeScene { BountyScene(onBack = { showLobby() }) } },
                 onSort = { gameView.changeScene { SortGameScene(onBack = { showLobby() }) } },
-                onShop = { gameView.changeScene { OctopusShopScene(onBack = { showLobby() }) } }
+                onShop = { gameView.changeScene { OctopusShopScene(onBack = { showLobby() }) } },
+                onFormation = { gameView.changeScene { FormationScene(onBack = { showLobby() }) } }
             )
         }
     }

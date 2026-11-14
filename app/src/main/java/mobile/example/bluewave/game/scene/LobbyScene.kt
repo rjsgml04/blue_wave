@@ -35,7 +35,8 @@ class LobbyScene(
     private val onJournal: () -> Unit,
     private val onBounty: () -> Unit,
     private val onSort: () -> Unit,
-    private val onShop: () -> Unit
+    private val onShop: () -> Unit,
+    private val onFormation: () -> Unit
 ) : Scene {
 
     private val bg = Assets.bitmap(R.drawable.background_lobby)
@@ -76,7 +77,7 @@ class LobbyScene(
     private val menus = listOf(
         MenuButton(0.045f, 0.285f) { onExplore() },                    // 탐사개시
         MenuButton(0.295f, 0.505f) { onUpgrade() },                    // 수호자 강화
-        MenuButton(0.520f, 0.735f) { toastTime = TOAST_SECONDS },      // 수호자 편성
+        MenuButton(0.520f, 0.735f) { onFormation() },                  // 수호자 편성
         MenuButton(0.755f, 0.965f) { onGacha() }                       // 수호자 뽑기
     )
 
