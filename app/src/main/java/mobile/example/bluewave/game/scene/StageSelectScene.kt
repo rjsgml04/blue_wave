@@ -23,7 +23,7 @@ import mobile.example.bluewave.game.component.StagePopup
 import mobile.example.bluewave.game.component.StaminaHud
 
 // 스테이지 선택 화면. 배경 3장(얕은 바다 / 조금 깊은 바다 / 심해)을 prev/next로 넘겨 본다.
-// 스테이지 블록을 누르면 StagePopup이 뜨고, "전투 시작"에서 onStartBattle(info)를 부른다. (1-1, 1-2 선택 가능. 선행 스테이지를 클리어하지 않았으면 잠금 알림이 뜬다.)
+// 스테이지 블록을 누르면 StagePopup이 뜨고, "전투 시작"에서 onStartBattle(info)를 부른다.
 class StageSelectScene(
     private val onBack: () -> Unit,
     private val onStartBattle: (StageInfo) -> Unit,
@@ -33,7 +33,7 @@ class StageSelectScene(
     private val pages = listOf(R.drawable.background_stage_1, R.drawable.background_stage_2, R.drawable.background_stage_3)
         .map { Assets.bitmap(it) }
 
-    // page: 목표 페이지, pos: 지금 보이는 위치 (page를 따라 미끄러진다)
+    // page: 목표 페이지, pos: 지금 보이는 위치
     private var page = startPage
     private var pos = startPage.toFloat()
 
@@ -236,7 +236,7 @@ class StageSelectScene(
         prev.onTouch(action, x, y)
         next.onTouch(action, x, y)
 
-        // 페이지가 멈춘 첫 페이지에서만 블록을 누를 수 있다. 아직 클리어하지 않은 스테이지는 알림만 뜬다.
+        // 페이지가 멈춘 첫 페이지에서만 블록을 누를 수 있다.
         if (page == 0 && pos == 0f) {
             if (block11.onTouch(action, x, y)) tryOpen(Stages.stage1_1)
             if (block12.onTouch(action, x, y)) tryOpen(Stages.stage1_2)

@@ -25,9 +25,9 @@ import mobile.example.bluewave.game.data.DailyData
 import mobile.example.bluewave.game.data.Reward
 import mobile.example.bluewave.game.data.Trash
 
-// 쓰레기 분류 게임. 30초 동안 오른쪽에서 떠내려오는 쓰레기를 손가락으로 끌어 알맞은 통(플라스틱/금속/유리/기름)에 넣는다.
+// 쓰레기 분류 게임.
 // 맞히면 점수 + 콤보 보너스, 틀리면 감점과 콤보 끊김. 놓쳐도 콤보가 끊긴다.
-// 끝나면 점수와 정확도에 따라 정화 조각을 받고, 맞게 넣은 쓰레기는 재료로 쌓여 문어 상인에게 가져갈 수 있다. 하루 무료 3회.
+// 끝나면 점수와 정확도에 따라 정화 조각을 받고, 맞게 넣은 쓰레기는 재료로 쌓여 문어 상인에게 가져갈 수 있다.
 class SortGameScene(private val onBack: () -> Unit) : Scene {
 
     private enum class Phase { READY, COUNT, PLAY, RESULT }

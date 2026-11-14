@@ -10,8 +10,8 @@ import kotlin.random.Random
 import mobile.example.bluewave.game.core.Gfx
 
 // 창기사 모션의 입자 이펙트: 타격 불꽃, 충격 고리, 창끝으로 모이는 알갱이, 대기 중 기포, 바닥 물결.
-// 데모(spear_knight_demo.html)의 입자를 옮긴 것이다. 속도/크기/중력은 데모 화면 픽셀 기준이라 k를 곱해 맵 길이로 바꾸고,
-// 시간은 데모 시간(초)이다. (update에는 dt * SpearKnightMotion.DEMO_SPEED를 넘긴다.)
+// 데모(spear_knight_demo.html)의 입자를 옮긴 것이다.
+// 시간은 데모 시간(초)이다.
 class KnightFx(private val k: Float) {
 
     private enum class Kind { SPARK, RING, GATHER, BUBBLE, RIPPLE }

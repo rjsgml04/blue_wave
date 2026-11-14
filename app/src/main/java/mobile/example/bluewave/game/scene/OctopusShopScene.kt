@@ -21,8 +21,8 @@ import mobile.example.bluewave.game.data.Reward
 import mobile.example.bluewave.game.data.Trade
 import mobile.example.bluewave.game.data.Trash
 
-// 떠돌이 문어 상인. 하루 두 번 두 시간씩 나타난다. (12~14시는 떠돌이 문어, 19~21시는 해적 문어 - 해적은 보상이 더 좋다.)
-// 분류 게임에서 모은 재료를 정화 조각 등과 바꾼다. 품목마다 하루 교환 횟수에 한도가 있다.
+// 떠돌이 문어 상인. 하루 두 번 두 시간씩 나타난다.
+// 분류 게임에서 모은 재료를 정화 조각 등과 바꾼다.
 // 상인이 없을 때 들어오면 와 있는 시간을 알려 준다.
 class OctopusShopScene(private val onBack: () -> Unit) : Scene {
 

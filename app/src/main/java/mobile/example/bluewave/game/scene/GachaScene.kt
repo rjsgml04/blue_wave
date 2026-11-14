@@ -33,7 +33,7 @@ import mobile.example.bluewave.game.data.PlayerData
 // 수호자 뽑기 화면. 대기 -> (1회/5회 버튼) -> 확인 팝업 -> 소환 연출 -> 카드 공개 -> 대기 순서로 흐른다.
 // 배경 그림에 제단과 "1회 뽑기 / 5회 뽑기" 버튼이 포함되어 있어서, 버튼은 위치(비율)만 정해 터치를 처리한다.
 // 대기 연출(빛줄기, 소환진, 물방울 빛, 기포, 반짝임)과 뽑기 연출은 모두 코드로 그린다.
-// 뽑기는 진주를 쓴다. (1회 100 / 5회 500) 결과는 뽑기 캐릭터(워 타이거, 인어) 중에서 같은 확률로 정한다.
+// 뽑기는 진주를 쓴다.
 class GachaScene(private val onBack: () -> Unit) : Scene {
 
     private enum class Phase { IDLE, CONFIRM, SUMMON, REVEAL }
@@ -153,7 +153,7 @@ class GachaScene(private val onBack: () -> Unit) : Scene {
         phaseT = 0f
     }
 
-    // 확인을 누르면 진주를 쓰고 결과를 정해 소환 연출을 시작한다. (뽑기 캐릭터 중에서 같은 확률로 뽑는다.)
+    // 확인을 누르면 진주를 쓰고 결과를 정해 소환 연출을 시작한다.
     private fun startSummon() {
         if (!PlayerData.payGacha(pendingCount, costOf(pendingCount))) {
             phase = Phase.IDLE
@@ -320,7 +320,7 @@ class GachaScene(private val onBack: () -> Unit) : Scene {
         }
     }
 
-    // 위에서 내려오는 빛줄기. 천천히 흔들리고 밝기가 숨 쉰다. (소환 중에는 더 밝다)
+    // 위에서 내려오는 빛줄기. 천천히 흔들리고 밝기가 숨 쉰다.
     private fun drawRays(g: Gfx, charge: Float) {
         for (i in 0 until RAY_COUNT) {
             val sway = sin(time * 0.5f + i * 1.9f)
@@ -345,7 +345,7 @@ class GachaScene(private val onBack: () -> Unit) : Scene {
         }
     }
 
-    // 소환진 링이 돌고, 물결이 퍼지고, 물방울이 빛난다. charge가 커질수록 빠르고 강해진다.
+    // 소환진 링이 돌고, 물결이 퍼지고, 물방울이 빛난다.
     private fun drawAltar(g: Gfx, charge: Float) {
         val pulse = 0.5f + 0.5f * sin(time * 2f)
         val color = if (phase == Phase.SUMMON) lerpColor(Color.rgb(120, 230, 255), resultColor, charge) else Color.rgb(120, 230, 255)
@@ -442,7 +442,7 @@ class GachaScene(private val onBack: () -> Unit) : Scene {
         g.circle(WORLD_WIDTH / 2f, WORLD_HEIGHT / 2f, r, addStroke)
     }
 
-    // 버튼 그림에는 진주 값이 그려져 있다. 유리병 편지로 낼 수 있으면 값 칸을 덮고 편지 아이콘과 장수를 보여 준다.
+    // 버튼 그림에는 진주 값이 그려져 있다.
     private fun drawBottleCost(g: Gfx, l: Float, r: Float, color: Int, count: Int) {
         if (!PlayerData.paysWithBottle(count)) return
         fillPaint.color = color

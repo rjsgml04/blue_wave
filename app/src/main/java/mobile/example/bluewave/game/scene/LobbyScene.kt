@@ -26,7 +26,7 @@ import mobile.example.bluewave.game.data.Merchant
 import mobile.example.bluewave.game.component.Ui
 
 // 로비. 오른쪽에 메뉴 4개, 왼쪽에 물고기/해파리/기포/비치볼 연출이 있다.
-// "탐사개시" -> onExplore, "수호자 강화" -> onUpgrade, "수호자 뽑기" -> onGacha. (편성은 "준비 중" 안내만)
+// "탐사개시" -> onExplore, "수호자 강화" -> onUpgrade, "수호자 뽑기" -> onGacha.
 // 메뉴 버튼은 배경 그림에 포함되어 있어서, 위치(비율)만 정해 터치를 처리한다.
 class LobbyScene(
     private val onExplore: () -> Unit,

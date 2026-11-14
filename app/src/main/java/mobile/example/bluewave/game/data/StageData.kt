@@ -10,7 +10,7 @@ class EnemyPreview(
 )
 
 // 적 등장 규칙 하나: firstDelay초 뒤에 처음 나오고, 이후 interval초마다 나온다.
-// statScale은 같은 적의 체력/공격 배율이다. (스테이지가 어려울수록 키운다)
+// statScale은 같은 적의 체력/공격 배율이다.
 class EnemySpawn(
     val enemy: EnemyData,
     val firstDelay: Float,
@@ -19,7 +19,7 @@ class EnemySpawn(
 )
 
 // 스테이지 하나의 정보. 스테이지 선택 화면에서 블록을 누르면 이 정보로 팝업을 띄우고, 전투 화면이 이 정보로 전투를 꾸린다.
-// 새 스테이지는 Stages에 StageInfo 하나를 추가하면 된다. (적 종류, 등장 규칙, 배율, 성 체력, 보상만 정한다)
+// 새 스테이지는 Stages에 StageInfo 하나를 추가하면 된다.
 class StageInfo(
     val id: String,                    // 예: "1-1"
     val subtitle: String,              // 제목 옆 부제목
@@ -54,7 +54,7 @@ object Stages {
         rewardCoral = 50
     )
 
-    // 1-2: 폐그물과 비닐 해파리가 번갈아 나오고, 중간에 정예 폐그물이 한 번씩 낀다. 1-1을 클리어해야 열린다.
+    // 1-2: 폐그물 + 비닐 해파리, 정예 폐그물 섞임. 1-1 클리어 시 열림
     val stage1_2 = StageInfo(
         id = "1-2",
         subtitle = "비닐 해파리의 습격",
@@ -71,7 +71,7 @@ object Stages {
         requires = "1-1"
     )
 
-    // 1-3: 녹슨 드럼통이 처음 나온다. 느리지만 단단해서 딜량이 필요하다. 1-2를 클리어해야 열린다.
+    // 1-3: 녹슨 드럼통 첫 등장. 1-2 클리어 시 열림
     val stage1_3 = StageInfo(
         id = "1-3",
         subtitle = "녹슨 드럼통",
@@ -88,7 +88,7 @@ object Stages {
         requires = "1-2"
     )
 
-    // 2-1: 1-3을 클리어해야 열린다. 클리어하면 창기사를 구출한다. (적은 지금까지 나온 3종을 더 강하게 세운다.)
+    // 2-1: 1-3 클리어 시 열림. 클리어하면 창기사 구출
     val stage2_1 = StageInfo(
         id = "2-1",
         subtitle = "가라앉은 난파선",

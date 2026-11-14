@@ -29,7 +29,7 @@ object Ui {
         g.text(s, x, y - (fm.ascent + fm.descent) / 2f, textPaint, shadow)
     }
 
-    // 상자(w x h) 안에 비율을 지켜 가운데로 그린다. w 또는 h가 0이면 다른 쪽에 맞춘다.
+    // 상자(w x h) 안에 비율을 지켜 가운데로 그린다.
     fun image(g: Gfx, @DrawableRes id: Int, cx: Float, cy: Float, w: Float, h: Float = 0f, alpha: Int = 255) {
         val bmp = Assets.bitmap(id)
         val s = when {

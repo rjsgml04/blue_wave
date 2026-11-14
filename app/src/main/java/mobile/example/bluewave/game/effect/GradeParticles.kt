@@ -12,9 +12,9 @@ import kotlin.math.sin
 import kotlin.random.Random
 import mobile.example.bluewave.game.data.Grade
 
-// 선택한 등급에 따라 모양/색/양이 달라지는 파티클. areas 안에서만 생기고 그려진다. (burst는 제한 없음)
-//   기본: 옅은 알갱이가 천천히 올라감     희귀: 푸른 물방울 + 퍼지는 물결
-//   영웅: 보라색 별빛이 반짝임            전설: 금빛 불꽃이 빠르게 올라감 + 별빛 + 빛줄기
+// 선택한 등급에 따라 모양/색/양이 달라지는 파티클. areas 안에서만 생기고 그려진다.
+// 기본: 옅은 알갱이가 천천히 올라감     희귀: 푸른 물방울 + 퍼지는 물결
+// 영웅: 보라색 별빛이 반짝임            전설: 금빛 불꽃이 빠르게 올라감 + 별빛 + 빛줄기
 class GradeParticles(private val areas: List<RectF>) {
 
     private enum class Kind { DOT, STAR, RING }

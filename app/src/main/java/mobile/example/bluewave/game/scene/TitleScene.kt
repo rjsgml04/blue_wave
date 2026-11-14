@@ -29,7 +29,7 @@ class TitleScene(private val onStart: () -> Unit) : Scene {
     private val imgW = bg.width.toFloat()
     private val imgH = bg.height.toFloat()
 
-    // 배경 이미지(1920x1072) 안의 "게임시작" 버튼 위치 (이미지를 바꾸면 이 값을 고친다)
+    // 배경 이미지(1920x1072) 안의 "게임시작" 버튼 위치
     private val btnCx = 965f
     private val btnCy = 875f
     private val btnHalfW = 230f

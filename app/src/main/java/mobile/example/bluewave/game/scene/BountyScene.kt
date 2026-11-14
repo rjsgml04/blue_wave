@@ -18,7 +18,7 @@ import mobile.example.bluewave.game.data.Currency
 import mobile.example.bluewave.game.data.DailyData
 
 // 오늘의 수배서. 매일 자정에 갱신되는 3장(하/중/상). 조건을 채우고 "받기"를 누르면 정화 조각을 받고,
-// 3장을 모두 받으면 보너스 줄이 열린다. 이미지 카드는 왼쪽(구멍과 못) / 가운데 / 오른쪽(리본 자리) 3조각으로 늘려 그린다.
+// 3장을 모두 받으면 보너스 줄이 열린다.
 class BountyScene(private val onBack: () -> Unit) : Scene {
 
     private val back = Ui.backButton(onBack)

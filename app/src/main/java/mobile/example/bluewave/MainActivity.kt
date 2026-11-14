@@ -28,7 +28,7 @@ import mobile.example.bluewave.game.scene.TitleScene
 import mobile.example.bluewave.game.scene.UpgradeScene
 
 // 앱의 시작점. GameView를 화면에 붙이고 어떤 Scene을 보여줄지 정한다.
-// 화면 흐름: Title -> Lobby -> (StageSelect -> Battle | Upgrade | Gacha)
+// 화면 흐름: Title -> Lobby ->
 // onResume / onPause에서 게임 루프와 배경음악을 켜고 끈다.
 class MainActivity : ComponentActivity() {
 

@@ -29,7 +29,7 @@ class UnitStats(
 }
 
 // 수호자(아군 캐릭터) 한 명의 정보.
-// 뽑기로 얻기 전(unlocked == false)에는 강화 화면 목록과 전투 소환 칸에 나오지 않는다. (Characters.unlock(id)로 연다.)
+// 뽑기로 얻기 전(unlocked == false)에는 강화 화면 목록과 전투 소환 칸에 나오지 않는다.
 class CharacterData(
     val id: String,
     val name: String,
@@ -77,7 +77,7 @@ object Characters {
     )
 
     val all = listOf(
-        // 기본 캐릭터: 처음부터 쓴다. 약하지만 싸고 쿨타임이 짧아 물량으로 민다. 한 번 몸통 박치기.
+        // 기본 캐릭터: 처음부터 쓴다.
         CharacterData(
             id = "fish_1",
             name = "새끼 물고기",
@@ -207,7 +207,7 @@ object Enemies {
     )
 
     // 비닐 해파리: 몸을 오므렸다 펴며 떠다니고, 촉수에 힘을 모았다가 번개 촉수로 내리친다.
-    // 공격 그림(WINDUP/RECOVER의 여러 장)은 동작 시간에 맞춰 차례로 넘어간다. (BattleScene.frameOf)
+    // 공격 그림(WINDUP/RECOVER의 여러 장)은 동작 시간에 맞춰 차례로 넘어간다.
     val vinylJelly = EnemyData(
         id = "vinyl_jelly",
         name = "비닐 해파리",
@@ -230,7 +230,7 @@ object Enemies {
     )
 
     // 녹슨 드럼통: 느리고 단단한 탱커. 그림은 오른쪽을 보고 적은 뒤집어 그린다.
-    // 이동 6컷 / 공격(준비 2컷 - 기름 뿜기 2컷 - 회복 2컷) / 사망 6컷 (한 번)
+    // 이동 6컷 / 공격(준비 2컷 - 기름 뿜기 2컷 - 회복 2컷) / 사망 6컷
     val rustDrum = EnemyData(
         id = "rust_drum",
         name = "녹슨 드럼통",

@@ -8,7 +8,7 @@ import mobile.example.bluewave.game.core.Scene
 import mobile.example.bluewave.game.core.WORLD_HEIGHT
 import mobile.example.bluewave.game.core.WORLD_WIDTH
 
-// 화면 연결 확인용 임시 화면. 누르면 onBack()을 부른다. (현재 사용하지 않음)
+// 화면 연결 확인용 임시 화면. 누르면 onBack()을 부른다.
 class PlaceholderScene(private val onBack: () -> Unit) : Scene {
 
     private val bgPaint = Paint().apply { color = Color.rgb(10, 40, 70) }

@@ -16,11 +16,11 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-// 심해의 인어 모션. 데모(mermaid_dragon_demo.html)를 바탕으로 더 자연스럽게 다듬었다. (시간은 초)
-//   물에 뜬 채 몸을 흔든다 -> 몸을 젖히며 주먹에 기를 모은다 -> 구슬을 던진다 -> 바닥에서 소용돌이가 솟는다
-//   -> 소용돌이에서 용이 솟구친다 -> 날개를 펴고 날아가 대상에 내리꽂힌다 (HIT에서 피해) -> 물보라가 흩어진다
-// 용은 항상 인어 앞에서 나타나 앞으로 날아간다. (대상이 가까워도 인어 뒤에서 나가지 않는다.)
-// 데모 화면 픽셀은 kk(데모 -> 맵 길이)를 곱해 맵 길이로 바꾼다. onHit(1)이 용이 부딪히는 순간이다.
+// 심해의 인어 모션. 데모(mermaid_dragon_demo.html)를 바탕으로 더 자연스럽게 다듬었다.
+// 물에 뜬 채 몸을 흔든다 -> 몸을 젖히며 주먹에 기를 모은다 -> 구슬을 던진다 -> 바닥에서 소용돌이가 솟는다
+// -> 소용돌이에서 용이 솟구친다 -> 날개를 펴고 날아가 대상에 내리꽂힌다 (HIT에서 피해) -> 물보라가 흩어진다
+// 용은 항상 인어 앞에서 나타나 앞으로 날아간다.
+// 데모 화면 픽셀은 kk(데모 -> 맵 길이)를 곱해 맵 길이로 바꾼다.
 class MermaidMotion(
     bodyId: Int,
     dragonIds: List<Int>,
@@ -191,7 +191,7 @@ class MermaidMotion(
         }
     }
 
-    // 용이 나타나는 자리: 항상 인어 앞쪽 (대상이 가까우면 바로 앞, 멀면 대상까지의 절반)
+    // 용이 나타나는 자리: 항상 인어 앞쪽
     private fun summonX() = startX + (gapAtStart * 0.5f).coerceIn(frontMin, frontMax)
 
     // 용이 내리꽂는 자리: 대상. 단, 나타난 자리에서 최소 minFlight는 날아간다.
@@ -211,7 +211,7 @@ class MermaidMotion(
         fx.draw(g)
     }
 
-    // 몸: 세로 90조각으로 잘라 아래(꼬리)쪽일수록 크게 물결친다. 그림은 왼쪽을 보므로 뒤집어 오른쪽을 보게 한다.
+    // 몸: 세로 90조각으로 잘라 아래(꼬리)쪽일수록 크게 물결친다.
     private fun drawBody(g: Gfx, appear: Float) {
         val left = x + extraX - iw * s / 2f
         val top = groundY - ih * s - FLOAT * kk
@@ -335,7 +335,7 @@ class MermaidMotion(
     }
 
     // ───────── 용 ─────────
-    // 소용돌이가 커진다 -> 용이 솟구친다 (1~3컷) -> 날개를 펴고 날아간다 (4~6컷) -> 내리꽂혀 물보라가 터진다 (8컷)
+    // 소용돌이가 커진다 -> 용이 솟구친다 (1~3컷) -> 날개를 펴고 날아간다 (4~6컷) -> 내리꽂혀 물보라가 터진다
 
     private fun drawDragon(g: Gfx, a: Float) {
         if (a < T_F1 - 0.05f) return
@@ -506,7 +506,7 @@ class MermaidMotion(
         // 용 그림 1~6컷이 시작하는 시간 (솟구침 1~3, 비행 4~6)
         private val FRAME_T = floatArrayOf(1.55f, 1.61f, 1.68f, 1.74f, 1.80f, 1.87f)
 
-        // 몸 움직임 키프레임: x, y, rot, wave, glow, flash, sc (null = 둥실 뜬 기본 자세)
+        // 몸 움직임 키프레임: x, y, rot, wave, glow, flash, sc
         private val KEYS = listOf(
             Key(0.00f, null),
             Key(0.35f, floatArrayOf(-25f, -12f, -8f, 1.8f, 0.5f, 0f, 1.0f)),

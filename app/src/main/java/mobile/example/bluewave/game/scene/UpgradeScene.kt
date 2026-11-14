@@ -27,10 +27,10 @@ import mobile.example.bluewave.game.component.ImageButton
 import mobile.example.bluewave.game.component.PressArea
 
 // 강화 화면. 목록 맨 위의 "수호자" / "성" / "성 공격" 탭으로 대상을 고른다.
-//  - 수호자 탭: 등급 탭(기본/희귀/영웅/전설)에 맞는 수호자가 카드로 나온다.
-//  - 성 탭: 기지 강화 항목(BaseUpgrade: 조개 생산 속도 / 조개 총량 / 성 체력 ...)이 카드로 나온다.
-//  - 성 공격 탭: 성 공격 종류(CastleAttack: 파도/번개 ...)가 카드로 나온다. 카드를 누르면 바로 장착된다.
-// 카드를 누르면 오른쪽 패널에 내용이 나오고, "강화하기"를 누르면 산호를 쓰고 레벨이 오른다. (등급 탭, 패널, 버튼은 배경 그림)
+// - 수호자 탭: 등급 탭(기본/희귀/영웅/전설)에 맞는 수호자가 카드로 나온다.
+// - 성 탭: 기지 강화 항목(BaseUpgrade: 조개 생산 속도 / 조개 총량 / 성 체력 ...)이 카드로 나온다.
+// - 성 공격 탭: 성 공격 종류(CastleAttack: 파도/번개 ...)가 카드로 나온다.
+// 카드를 누르면 오른쪽 패널에 내용이 나오고, "강화하기"를 누르면 산호를 쓰고 레벨이 오른다.
 // 수호자 레벨은 소환되는 유닛의 체력/공격에, 기지 레벨은 다음 전투에 반영된다.
 class UpgradeScene(private val onBack: () -> Unit) : Scene {
 
@@ -69,7 +69,7 @@ class UpgradeScene(private val onBack: () -> Unit) : Scene {
     private var chosen: CharacterData? = null  // 선택한 수호자 (chosenBase와 둘 중 하나만 선택된다)
     private var chosenBase: BaseUpgrade? = null  // 선택한 기지 강화 항목
 
-    // "수호자" / "성" / "성 공격" 탭: 목록 맨 위. 지금 보고 있는 탭은 mode (TAB_GUARDIAN / TAB_CASTLE / TAB_ATTACK).
+    // "수호자" / "성" / "성 공격" 탭: 목록 맨 위. 지금 보고 있는 탭은 mode
     private var mode = TAB_GUARDIAN
     private val modeRects = List(3) { i ->
         val l = listArea.left + CARD_PAD + i * (MODE_W + MODE_GAP)
@@ -78,7 +78,7 @@ class UpgradeScene(private val onBack: () -> Unit) : Scene {
     private val modeLabels = listOf("수호자", "성", "성 공격")
     private val modeAreas = modeRects.map { r -> PressArea { x, y -> r.contains(x, y) } }
 
-    // 성 탭의 기지 강화 카드: 탭 아래에 가로 BASE_COLS개씩 채운다. (항목이 늘면 아래 줄로 내려간다)
+    // 성 탭의 기지 강화 카드: 탭 아래에 가로 BASE_COLS개씩 채운다.
     private val baseRects = List(BaseUpgrade.entries.size) { i ->
         val w = (listArea.width() - CARD_PAD * 2 - BASE_GAP * (BASE_COLS - 1)) / BASE_COLS
         val l = listArea.left + CARD_PAD + (i % BASE_COLS) * (w + BASE_GAP)
@@ -87,7 +87,7 @@ class UpgradeScene(private val onBack: () -> Unit) : Scene {
     }
     private val baseAreas = baseRects.map { r -> PressArea { x, y -> r.contains(x, y) } }
 
-    // 성 공격 탭의 종류 카드: 가로 BASE_COLS개씩 채운다. (종류가 늘면 아래 줄로 내려간다)
+    // 성 공격 탭의 종류 카드: 가로 BASE_COLS개씩 채운다.
     private var attackType = PlayerData.castleAttackType()
     private val attackRects = List(CastleAttack.entries.size) { i ->
         val w = (listArea.width() - CARD_PAD * 2 - BASE_GAP * (BASE_COLS - 1)) / BASE_COLS

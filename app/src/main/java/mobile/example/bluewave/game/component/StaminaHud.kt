@@ -12,7 +12,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 // 화면 위에 놓는 행동력 표시. 등불 아이콘 + "현재 / 최대" + 다음 한 칸이 차는 게이지와 남은 시간.
-// 가득 차 있으면 게이지가 가득 차고 등불이 은은하게 일렁인다. 모자라면 숫자가 붉다. (칸 하나의 크기는 CurrencyHud와 같은 높이)
+// 가득 차 있으면 게이지가 가득 차고 등불이 은은하게 일렁인다.
 class StaminaHud(
     private val left: Float,
     private val top: Float
@@ -61,7 +61,7 @@ class StaminaHud(
         g.roundRect(rect, HEIGHT / 2f, bgPaint)
         g.roundRect(rect, HEIGHT / 2f, borderPaint)
 
-        // 등불: 칸 왼쪽 밖으로 살짝 튀어나온다. 가득 차 있으면 불빛이 숨 쉬듯 일렁인다.
+        // 등불: 칸 왼쪽 밖으로 살짝 튀어나온다.
         val ih = HEIGHT * 1.16f
         val iw = ih * icon.width / icon.height
         val cx = left + HEIGHT * 0.5f
@@ -81,7 +81,7 @@ class StaminaHud(
         g.text(stamina.toString(), textRight - maxW - 8f, baseY, valuePaint, shadow = true)
         g.text(maxText, textRight - maxW, baseY, maxPaint, shadow = true)
 
-        // 아래 줄: 다음 한 칸이 차는 게이지. 안쪽에 남은 시간이 뜬다. (가득 차면 가득 찬 게이지만)
+        // 아래 줄: 다음 한 칸이 차는 게이지. 안쪽에 남은 시간이 뜬다.
         val barL = left + HEIGHT * 0.95f
         val barR = left + WIDTH - 22f
         val barT = top + HEIGHT - 28f

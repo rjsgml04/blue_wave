@@ -20,14 +20,14 @@ import mobile.example.bluewave.game.data.Pose
 
 // 창기사 한 명의 모션. 데모(spear_knight_demo.html)의 knightState / 이펙트를 그대로 옮겼다.
 //
-//   달리기(돌진) -> 강하게 찌르기 -> 기모으기 -> 강하게 찌르기 -> 회수 -> 대기
+// 달리기(돌진) -> 강하게 찌르기 -> 기모으기 -> 강하게 찌르기 -> 회수 -> 대기
 //
-// - 시간은 데모 시간(초)이고, 데모 기본 재생 배속(0.8)을 곱해 흘린다. (실제 시간 = 데모 시간 / 0.8)
+// - 시간은 데모 시간(초)이고, 데모 기본 재생 배속(0.8)을 곱해 흘린다.
 // - 모션 수치(위치/기울기/신축)는 데모 화면 픽셀 기준이라 k(데모 픽셀 -> 맵 길이)를 곱해 쓴다.
 // - 걷는 그림 한 장(f4)을 상체 / 뒤 다리 / 앞 다리로 잘라 다리를 번갈아 흔든다.
 // 전투 판단(언제 공격하나, 피해)은 BattleScene이 하고, 이 클래스는 동작과 그리기만 맡는다.
-//   startAttack()을 부르면 공격 동작이 시작되고, 찌르는 순간마다 onHit(1 또는 2)을 부른다.
-//   onHit은 타격 지점의 x(맵 좌표)를 돌려준다. (NaN이면 타격 이펙트를 내지 않는다.)
+// startAttack()을 부르면 공격 동작이 시작되고, 찌르는 순간마다 onHit(1 또는 2)을 부른다.
+// onHit은 타격 지점의 x(맵 좌표)를 돌려준다.
 class SpearKnightMotion(
     frames: Map<Pose, List<Int>>,
     private val spawnX: Float,
@@ -314,7 +314,7 @@ class SpearKnightMotion(
     }
 
     // ───────── 그리기 ─────────
-    // 순서: 소환 빛기둥 -> 속도선 -> 몸 -> 창끝 빛 -> 대기 연출 (입자는 KnightFx가 따로 그린다.)
+    // 순서: 소환 빛기둥 -> 속도선 -> 몸 -> 창끝 빛 -> 대기 연출
 
     override fun draw(g: Gfx) {
         drawSummon(g)
@@ -388,7 +388,7 @@ class SpearKnightMotion(
         g.bitmap(f.bmp, null, dst, bitmapPaint)
     }
 
-    // 달리기: 걷기 그림을 상체 / 뒤 다리 / 앞 다리로 잘라 다리를 번갈아 흔든다. (모두 데모 그림 픽셀 좌표)
+    // 달리기: 걷기 그림을 상체 / 뒤 다리 / 앞 다리로 잘라 다리를 번갈아 흔든다.
     private fun drawRunning(g: Gfx) {
         val f = f4
         val w = f.w
@@ -403,13 +403,13 @@ class SpearKnightMotion(
         drawLeg(g, f, rl, rr, cut, REAR_PIVOT_X * w, REAR_PIVOT_Y * h, q)
         drawLeg(g, f, fl, w, cut, FRONT_PIVOT_X * w, FRONT_PIVOT_Y * h, q + 0.5f)
 
-        // 상체: 위쪽 전체 + 다리 자리를 뺀 아래쪽 양옆 (다리 조각이 겹쳐 이음새를 덮는다)
+        // 상체: 위쪽 전체 + 다리 자리를 뺀 아래쪽 양옆
         piece(g, f, 0f, 0f, w, cut, -f.ax, -f.h)
         piece(g, f, 0f, cut, rl, h, -f.ax, -f.h)
         piece(g, f, rr, cut, fl, h, -f.ax, -f.h)
     }
 
-    // 다리 한 쪽을 무릎(pivot)을 축으로 흔든다. phase: 0~1 한 걸음 주기
+    // 다리 한 쪽을 무릎(pivot)을 축으로 흔든다.
     private fun drawLeg(g: Gfx, f: Frame, l: Float, r: Float, cut: Float, pivX: Float, pivY: Float, phase: Float) {
         val q = phase - kotlin.math.floor(phase)
         val ang: Float       // 라디안 (양수 = 뒤로)

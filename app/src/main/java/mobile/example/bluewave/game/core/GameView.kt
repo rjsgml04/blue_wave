@@ -14,8 +14,8 @@ import javax.microedition.khronos.egl.EGLDisplay
 import javax.microedition.khronos.opengles.GL10
 
 // 게임 엔진 역할의 GLSurfaceView (OpenGL ES 3.0). 무엇을 그릴지는 현재 scene이 정한다.
-//  - 게임 루프: onDrawFrame이 매 프레임 "터치 전달 -> update -> draw"를 실행한다.
-//  - 화면 맞춤: 기기 해상도와 상관없이 Scene이 1600x800 월드 좌표로만 그리게 한다.
+// - 게임 루프: onDrawFrame이 매 프레임 "터치 전달 -> update -> draw"를 실행한다.
+// - 화면 맞춤: 기기 해상도와 상관없이 Scene이 1600x800 월드 좌표로만 그리게 한다.
 //  - 터치: 화면 좌표를 월드 좌표로 바꿔 현재 Scene에 넘긴다.
 //  - 장면 전환: 어두워짐 -> 장면 교체 -> 밝아짐
 class GameView @JvmOverloads constructor(
@@ -59,10 +59,10 @@ class GameView @JvmOverloads constructor(
         const val WHEEL_STEP = 1.12f     // 휠 한 칸당 확대 배율 (아래로 굴리면 반대로 줄어든다)
     }
 
-    // 전환 효과와 함께 장면을 바꾼다. factory는 화면이 가려진 뒤 실행돼서 이미지 로딩이 보이지 않는다.
+    // 전환 효과와 함께 장면을 바꾼다.
     fun changeScene(factory: () -> Scene) {
         if (scene == null) {
-            // 첫 화면은 GL 스레드가 만들도록 예약한다. (이미지 로딩이 UI 스레드를 막지 않게)
+            // 첫 화면은 GL 스레드가 만들도록 예약한다.
             pendingScene = factory
             fade = 1f
             fadeDir = 1
@@ -96,7 +96,7 @@ class GameView @JvmOverloads constructor(
 
     private fun pinchDistance(e: MotionEvent) = Math.hypot((e.getX(0) - e.getX(1)).toDouble(), (e.getY(0) - e.getY(1)).toDouble()).toFloat()
 
-    // 화면 좌표를 월드 좌표로 바꿔 큐에 담는다. 두 손가락이면 핀치로 바꿔서 담는다.
+    // 화면 좌표를 월드 좌표로 바꿔 큐에 담는다.
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_POINTER_DOWN -> if (event.pointerCount == 2) {
@@ -194,7 +194,7 @@ class GameView @JvmOverloads constructor(
         }
     }
 
-    // EGL 설정 선택: 색/스텐실 8비트, MSAA 4배 (안 되는 기기는 MSAA 없이)
+    // EGL 설정 선택: 색/스텐실 8비트, MSAA 4배
     private class ConfigChooser : GLSurfaceView.EGLConfigChooser {
         override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
             return choose(egl, display, samples = 4) ?: choose(egl, display, samples = 0)

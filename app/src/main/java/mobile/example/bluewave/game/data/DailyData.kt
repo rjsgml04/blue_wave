@@ -57,7 +57,7 @@ enum class Merchant(val label: String, val window: String, val startHour: Int, v
     PIRATE("해적 문어", "19:00 ~ 21:00", 19, 21)
 }
 
-// 교환 품목: 재료(cost)를 내고 보상(reward)을 받는다. 하루 limit번까지.
+// 교환 품목: 재료(cost)를 내고 보상(reward)을 받는다.
 class Trade(val id: String, val merchant: Merchant, val cost: Map<Trash, Int>, val reward: Reward, val limit: Int)
 
 // 하루 단위로 다시 시작하는 수급처(바다 일지, 수배서, 분류 게임, 문어 상인)의 기록. SharedPreferences에 저장한다.

@@ -12,7 +12,7 @@ import mobile.example.bluewave.game.core.Gfx
 import mobile.example.bluewave.game.data.Currency
 import mobile.example.bluewave.game.data.PlayerData
 
-// 재화 아이콘. 그림 없이 코드로 그린다. (cx, cy = 가운데, r = 반지름)
+// 재화 아이콘. 그림 없이 코드로 그린다.
 object CurrencyIcon {
     private val addMode = PorterDuffXfermode(PorterDuff.Mode.ADD)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)

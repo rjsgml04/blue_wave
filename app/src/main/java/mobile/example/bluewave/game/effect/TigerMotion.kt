@@ -13,9 +13,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-// 워 타이거의 모션. 데모(war_tiger_demo.html)의 tigerState 공격 타임라인을 옮겼다. 프레임(그림) 전환 방식이다.
-//   달리기(6컷 반복) -> 웅크림(준비) -> 도약 -> 내려치기(피해) -> 착지 -> 회복 -> 대기
-// 도약 거리는 공격을 시작할 때 대상까지의 거리(gap)에 맞춘다. 공격이 끝나면 제자리로 돌아온다. (유닛 위치는 BattleScene이 정한다.)
+// 워 타이거의 모션. 데모(war_tiger_demo.html)의 tigerState 공격 타임라인을 옮겼다.
+// 달리기(6컷 반복) -> 웅크림(준비) -> 도약 -> 내려치기(피해) -> 착지 -> 회복 -> 대기
+// 도약 거리는 공격을 시작할 때 대상까지의 거리(gap)에 맞춘다.
 // onHit(1)이 내려치는 순간이고, 맞은 x(맵 좌표)를 돌려준다.
 class TigerMotion(
     frames: Map<Pose, List<Int>>,

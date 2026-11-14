@@ -14,9 +14,9 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 // 물고기 두 마리의 모션. 데모(fish_demo.html / fish2_demo.html)의 swimState / attackState를 옮겼다.
-// 그림 한 장을 세로 70조각으로 잘라 꼬리 쪽일수록 크게 물결치게 해 헤엄친다. (시간은 데모 시간 = 실제 시간)
-//   몸통 박치기형(기본 캐릭터): 뒤로 움츠렸다가 앞으로 튕겨 나가며 부딪힌다. onHit(1)이 부딪히는 순간이고, 맞은 x(맵)를 돌려준다.
-//   물방울형(기본 캐릭터 2): 볼을 부풀렸다 입을 열어 물방울 3발을 쏜다. onShoot(번호, 입 x, 입 y)이 발사되는 순간이다.
+// 그림 한 장을 세로 70조각으로 잘라 꼬리 쪽일수록 크게 물결치게 해 헤엄친다.
+// 몸통 박치기형(기본 캐릭터): 뒤로 움츠렸다가 앞으로 튕겨 나가며 부딪힌다.
+// 물방울형(기본 캐릭터 2): 볼을 부풀렸다 입을 열어 물방울 3발을 쏜다.
 class FishMotion(
     private val bmp: Bitmap,
     private val shooter: Boolean,

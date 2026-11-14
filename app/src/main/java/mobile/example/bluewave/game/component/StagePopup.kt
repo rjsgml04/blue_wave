@@ -16,7 +16,7 @@ import mobile.example.bluewave.game.data.PlayerData
 import mobile.example.bluewave.game.data.StageInfo
 
 // 스테이지 정보 팝업. 틀 그림 위에 제목, 출현 적, 안내 문구, "전투 시작" 글씨를 코드로 올린다.
-// Scene이 아니라 StageSelectScene이 가진 부품이다. (update/draw/onTouch를 넘겨 받는다.)
+// Scene이 아니라 StageSelectScene이 가진 부품이다.
 // "전투 시작"은 onStart(), X는 onClose()를 부른다.
 class StagePopup(
     private val info: StageInfo,
@@ -100,7 +100,7 @@ class StagePopup(
             dst.set(buttonRect)
             g.roundRect(dst, dst.height() / 2f, pressPaint)
         }
-        // 버튼: 글씨는 왼쪽으로 조금 밀고, 오른쪽에 드는 행동력(등불 + 숫자)을 보여 준다. 모자라면 붉게.
+        // 버튼: 글씨는 왼쪽으로 조금 밀고, 오른쪽에 드는 행동력(등불 + 숫자)을 보여 준다.
         dst.set(buttonRect.left, buttonRect.top, buttonRect.right - 112f, buttonRect.bottom)
         drawFitted(g, "전투 시작", dst, 50f, Color.WHITE, shadow = true)
         val ih = buttonRect.height() * 0.72f

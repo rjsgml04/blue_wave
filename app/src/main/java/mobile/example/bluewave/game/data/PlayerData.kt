@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 import kotlin.math.min
 
 // 재화 종류. PEARL = 뽑기 재화(유료), CORAL = 수호자 강화 재화,
-// BOTTLE = 유리병 편지(무료 뽑기 재화), SHARD = 정화 조각(모든 수급처가 주는 재화, 10개가 모이면 유리병 편지 1장으로 바뀐다. 보유량은 0~9)
+// BOTTLE = 유리병 편지(무료 뽑기 재화), SHARD = 정화 조각(10개 = 유리병 편지 1장, 보유량 0~9)
 enum class Currency(val label: String) {
     PEARL("진주"),
     CORAL("산호"),
@@ -13,7 +13,7 @@ enum class Currency(val label: String) {
     SHARD("정화 조각")
 }
 
-// 기지 강화 항목. 레벨마다 전투 시작 때 적용되는 값이 달라진다. (산호로 강화)
+// 기지 강화 항목. 레벨마다 전투 시작 때 적용되는 값이 달라진다.
 enum class BaseUpgrade(val key: String, val label: String) {
     SHELL_RATE("shell_rate", "조개 생산 속도"),
     SHELL_CAPACITY("shell_capacity", "조개 총량"),
@@ -42,7 +42,7 @@ enum class BaseUpgrade(val key: String, val label: String) {
 
 // 성 공격 종류. 성 탭에서 하나를 골라 전투 버튼에 쓴다.
 //  - 파도: 범위 안의 모든 적에게 피해를 주고 뒤로 민다.
-//  - 번개: 범위 안에서 가까운 적 몇 명에게 강한 피해를 준다. (밀어내지 않는다)
+// - 번개: 범위 안에서 가까운 적 몇 명에게 강한 피해를 준다.
 enum class CastleAttack(val key: String, val label: String, val desc: String) {
     WAVE("wave", "파도 공격", "범위 안의 모든 적을 밀어낸다"),
     LIGHTNING("lightning", "번개 공격", "가까운 적 3명을 강하게 내리친다")
@@ -58,7 +58,7 @@ object PlayerData {
     const val MAX_LEVEL = 10
     const val SHARDS_PER_BOTTLE = 10
 
-    // 행동력: 스테이지를 시작할 때 쓴다. 최대치까지 STAMINA_SECONDS초에 하나씩 찬다. (앱을 꺼 둔 시간도 센다.)
+    // 행동력: 스테이지를 시작할 때 쓴다.
     const val STAMINA_MAX = 10
     const val STAMINA_SECONDS = 30
 
@@ -79,7 +79,7 @@ object PlayerData {
 
     // ───────── 행동력 ─────────
 
-    // 흐른 시간만큼 행동력을 채운다. (기기 시계를 되돌리면 그 시각부터 다시 센다.)
+    // 흐른 시간만큼 행동력을 채운다.
     private fun refreshStamina() {
         val now = System.currentTimeMillis()
         val before = staminaNow
