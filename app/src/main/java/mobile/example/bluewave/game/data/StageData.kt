@@ -92,13 +92,14 @@ object Stages {
     val stage2_1 = StageInfo(
         id = "2-1",
         subtitle = "가라앉은 난파선",
-        hint = "갇혀 있던 창기사가 도움을 기다린다!",
+        hint = "멀리서 독성 캔이 포탄을 쏜다! 갇혀 있던 창기사가 도움을 기다린다!",
         battleBackground = R.drawable.background_battle_stage_2,
         enemyCastleHp = 1200,
         spawns = listOf(
             EnemySpawn(Enemies.netBall, firstDelay = 0f, interval = 20f, statScale = 1.3f),
             EnemySpawn(Enemies.vinylJelly, firstDelay = 8f, interval = 18f, statScale = 1.3f),
-            EnemySpawn(Enemies.eliteNetBall, firstDelay = 40f, interval = 55f, statScale = 1.3f)
+            EnemySpawn(Enemies.eliteNetBall, firstDelay = 40f, interval = 55f, statScale = 1.3f),
+            EnemySpawn(Enemies.toxicCan, firstDelay = 25f, interval = 35f, statScale = 1.3f)
         ),
         rewardPearl = 200,
         rewardCoral = 120,

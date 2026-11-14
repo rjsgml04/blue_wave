@@ -31,6 +31,7 @@ import mobile.example.bluewave.game.data.StageInfo
 import mobile.example.bluewave.game.effect.FishMotion
 import mobile.example.bluewave.game.effect.KnightFx
 import mobile.example.bluewave.game.effect.MermaidMotion
+import mobile.example.bluewave.game.effect.MortarFx
 import mobile.example.bluewave.game.effect.OilFx
 import mobile.example.bluewave.game.effect.SeaFx
 import mobile.example.bluewave.game.effect.SpearKnightMotion
@@ -107,7 +108,8 @@ class BattleScene(
         val elite: Boolean = false,  // 정예 적 (보라색 오라)
         val drawHeight: Float = NET_HEIGHT,  // 적 그림을 그리는 높이
         val death: List<Int> = emptyList(),  // 쓰러질 때 보여 줄 그림 (없으면 바로 사라진다.)
-        val plodFps: Float = 0f              // 0보다 크면 뚜벅뚜벅 걷는다.
+        val plodFps: Float = 0f,             // 0보다 크면 뚜벅뚜벅 걷는다.
+        val mortar: Boolean = false          // 공격이 박격포탄 (즉시 피해 대신 포탄을 쏜다.)
     ) {
         // 한 걸음 진행도 0~1
         val stepFrac: Float get() = (age * plodFps / 3f) % 1f
@@ -185,6 +187,7 @@ class BattleScene(
     private val corpses = ArrayList<BattleUnit>()   // 쓰러지는 동작을 보여 주는 중인 적
 
     private val oilFx = OilFx(GROUND_Y + 28f)   // 녹슨 드럼통의 기름 뿌리기
+    private val mortarFx = MortarFx(GROUND_Y + 30f, (1..6).map { Assets.bitmap(MORTAR_SHELL[it - 1]) }, ::mortarLand)
     private val spawnTimers = FloatArray(info.spawns.size) { info.spawns[it].firstDelay }   // 등장 규칙별 남은 시간
     private val allyCastle = units[0]
     private val enemyCastleUnit = units[1]
@@ -333,7 +336,7 @@ class BattleScene(
 
     private fun spawnEnemy(s: EnemySpawn) {
         val e = s.enemy
-        units.add(BattleUnit(Team.ENEMY, e.id, e.frames, e.anchorX, e.stats.scaled(s.statScale), enemyRect.left, shellReward = e.shellReward, elite = e.elite, drawHeight = e.drawHeight, death = e.death, plodFps = e.plodFps))
+        units.add(BattleUnit(Team.ENEMY, e.id, e.frames, e.anchorX, e.stats.scaled(s.statScale), enemyRect.left, shellReward = e.shellReward, elite = e.elite, drawHeight = e.drawHeight, death = e.death, plodFps = e.plodFps, mortar = e.mortar))
     }
 
     // 조개 충전, 쿨타임, 반짝임 타이머
@@ -619,6 +622,7 @@ class BattleScene(
         knightFx.update(dt * SpearKnightMotion.DEMO_SPEED)
         updateBubbles(dt)
         oilFx.update(dt)
+        mortarFx.update(dt)
         shake = 0f
         flash = 0f
         for (u in units) u.motion?.let {
@@ -626,6 +630,21 @@ class BattleScene(
             flash = max(flash, it.flash)
         }
         checkResult()
+    }
+
+    // 박격포: 입구에서 대상 위치로 포탄을 쏜다. 닿으면 그 주변의 아군 전체가 피해를 입는다.
+    private fun fireMortar(u: BattleUnit) {
+        u.hitIndex++
+        val t = u.target ?: return
+        if (t.hp <= 0) return
+        mortarFx.fire(u.x + u.dir * MORTAR_MOUTH_X, GROUND_Y + 30f - MORTAR_MOUTH_Y, t.x, u.stats.attack)
+    }
+
+    private fun mortarLand(x: Float, damage: Int) {
+        for (o in units) {
+            if (o.team != Team.UNIT || o.hp <= 0) continue
+            if (abs(o.x - x) <= MORTAR_RADIUS + o.halfWidth) dealHit("toxic_can", Team.ENEMY, o, damage)
+        }
     }
 
     // 드럼통 기름 뿌리기
@@ -834,7 +853,7 @@ class BattleScene(
             // 연타 2타째부터 준비 단축
             Pose.WINDUP -> if (u.poseTime >= (if (u.hitIndex > 0) COMBO_WINDUP_SECONDS else WINDUP_SECONDS)) {
                 setPose(u, Pose.ATTACK)
-                strike(u)   // 이 순간 피해
+                if (u.mortar) fireMortar(u) else strike(u)   // 이 순간 피해
                 if (u.id == "rust_drum") spawnOil(u)
             }
             Pose.ATTACK -> if (u.poseTime >= ATTACK_SECONDS) {
@@ -885,9 +904,11 @@ class BattleScene(
 
     private fun drawUnits(g: Gfx) {
         oilFx.drawSplats(g)
+        mortarFx.drawPuddles(g)
         for (c in corpses) drawCorpse(g, c)
         for (u in units) if (!u.structure) drawUnit(g, u)   // 요새는 drawTower로 그린다.
         oilFx.drawDrops(g)
+        mortarFx.drawShells(g)
         for (u in units) if (!u.structure) drawSlowMark(g, u)
         drawBubbles(g)
         knightFx.draw(g)
@@ -1563,6 +1584,13 @@ class BattleScene(
         const val RUN_TILT = 6.5f           // 달리는 적이 앞으로 기울이는 각도 (도)
 
         const val ALLY_HEIGHT = 170f
+        const val MORTAR_MOUTH_X = 86f     // 박격포 입구 위치 (몸 앞 / 바닥 위)
+        const val MORTAR_MOUTH_Y = 141f
+        const val MORTAR_RADIUS = 90f      // 포탄 폭발 반경
+        val MORTAR_SHELL = intArrayOf(
+            R.drawable.effect_can_shell_1, R.drawable.effect_can_shell_2, R.drawable.effect_can_shell_3,
+            R.drawable.effect_can_shell_4, R.drawable.effect_can_shell_5, R.drawable.effect_can_shell_6
+        )
         val DEATH_STEPS = floatArrayOf(0.14f, 0.16f, 0.18f, 0.22f, 0.26f, 0.36f)   // 쓰러지는 그림별 시간(초)
         val DEATH_TOTAL = DEATH_STEPS.sum() + 0.5f   // 마지막 그림에서 잠깐 머문다.
         const val DEATH_FADE = 0.5f

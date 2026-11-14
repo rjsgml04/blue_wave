@@ -67,6 +67,7 @@ class EnemyData(
     val drawHeight: Float = 150f, // 전투 화면에서 그림(캔버스)을 그리는 높이
     val anchorX: Map<Int, Float> = emptyMap(),   // 그림별 발 위치(가로, 그림 픽셀). 없으면 그림 가운데
     val death: List<Int> = emptyList(),          // 쓰러질 때 차례로 보여 줄 그림 (없으면 바로 사라진다.)
+    val mortar: Boolean = false,                 // true면 공격이 박격포탄 (범위 피해)
     val plodFps: Float = 0f                      // 0보다 크면 뚜벅뚜벅 걷는다. (이동 그림이 넘어가는 속도. 3컷이 한 걸음이고, 발을 디딜 때마다 멈칫한다.)
 )
 
@@ -274,5 +275,30 @@ object Enemies {
         )
     )
 
-    val all = listOf(netBall, eliteNetBall, vinylJelly, rustDrum)
+    // 독성 캔: 멀리서 박격포탄을 쏘는 원거리 적. 그림은 오른쪽을 보고 적은 뒤집어 그린다.
+    // 이동 6컷 / 공격(준비 2컷 - 발사 2컷 - 회복 2컷) / 사망 6컷
+    val toxicCan = EnemyData(
+        id = "toxic_can",
+        name = "독성 캔",
+        frames = mapOf(
+            Pose.IDLE to listOf(R.drawable.enemy_can_move_1),
+            Pose.MOVE to listOf(
+                R.drawable.enemy_can_move_1, R.drawable.enemy_can_move_2, R.drawable.enemy_can_move_3,
+                R.drawable.enemy_can_move_4, R.drawable.enemy_can_move_5, R.drawable.enemy_can_move_6
+            ),
+            Pose.WINDUP to listOf(R.drawable.enemy_can_attack_1, R.drawable.enemy_can_attack_2),
+            Pose.ATTACK to listOf(R.drawable.enemy_can_attack_3, R.drawable.enemy_can_attack_4),   // 발사
+            Pose.RECOVER to listOf(R.drawable.enemy_can_attack_5, R.drawable.enemy_can_attack_6)
+        ),
+        stats = UnitStats(maxHp = 70, attack = 16, range = 520f, speed = 40f, attackInterval = 3.6f),
+        shellReward = 450,
+        drawHeight = 180f,
+        mortar = true,
+        death = listOf(
+            R.drawable.enemy_can_death_1, R.drawable.enemy_can_death_2, R.drawable.enemy_can_death_3,
+            R.drawable.enemy_can_death_4, R.drawable.enemy_can_death_5, R.drawable.enemy_can_death_6
+        )
+    )
+
+    val all = listOf(netBall, eliteNetBall, vinylJelly, rustDrum, toxicCan)
 }
