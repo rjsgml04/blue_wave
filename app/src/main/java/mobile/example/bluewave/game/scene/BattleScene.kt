@@ -1606,7 +1606,7 @@ class BattleScene(
         const val CASTLE_HP_TOP = 152f   // 조개 표시(맨 위) 바로 아래
 
         const val SLOT_COLS = 5          // 소환 칸 (가로 x 세로)
-        const val SLOT_ROWS = 2
+        const val SLOT_ROWS = 1
         const val SLOT_SIZE = 84f
         const val SLOT_GAP = 8f
         const val SLOT_PAD = 10f
