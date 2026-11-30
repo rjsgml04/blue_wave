@@ -5,6 +5,8 @@ import mobile.example.bluewave.game.data.DailyData
 import mobile.example.bluewave.game.data.Enemies
 import mobile.example.bluewave.game.data.Merchant
 import mobile.example.bluewave.game.data.Pose
+import mobile.example.bluewave.game.data.Bosses
+import mobile.example.bluewave.game.data.Raid
 import mobile.example.bluewave.game.data.Stages
 import mobile.example.bluewave.game.data.UnitStats
 import org.junit.Assert.assertEquals
@@ -56,12 +58,28 @@ class GameDataTest {
                 assertNotNull("${s.id}의 선행 $it 가 없다", Stages.byId(it))
                 assertTrue("${s.id}가 자기 자신을 요구한다", it != s.id)
             }
-            assertTrue("${s.id} 성 체력", s.enemyCastleHp > 0)
+            // 보스전은 적 성 없이 보스를 쓰러뜨리면 끝난다.
+            assertTrue("${s.id} 성 체력", s.boss != null || s.enemyCastleHp > 0)
             assertTrue("${s.id}에 적 등장 규칙이 없다", s.spawns.isNotEmpty())
             for (sp in s.spawns) {
                 assertTrue("${s.id} 등장 간격", sp.interval > 0f && sp.firstDelay >= 0f && sp.statScale > 0f)
             }
         }
+    }
+
+    @Test
+    fun 보스는_모든_동작_그림과_능력치가_있다() {
+        for (b in listOf(Bosses.dragon, Bosses.whale, Raid.stage.boss!!)) {
+            assertTrue("${b.name} 체력/속도", b.hp > 0 && b.speed > 0f && b.drawHeight > 0f)
+            assertTrue("${b.name} 이동 그림", b.move.isNotEmpty())
+            assertEquals("${b.name} 근접 공격 컷", 6, b.claw.size)
+            assertEquals("${b.name} 원거리 공격 컷", 6, b.breath.size)
+            assertEquals("${b.name} 사망 컷", 6, b.death.size)
+            assertTrue("${b.name} 이펙트", b.ball.isNotEmpty())
+            assertTrue("${b.name} 타이밍", b.clawHitAt in 0f..1f && b.breathFireAt in 0f..1f)
+        }
+        assertEquals(2f, Raid.stage.mapScale, 0f)
+        assertTrue(Stages.stage3_3.boss != null)
     }
 
     @Test

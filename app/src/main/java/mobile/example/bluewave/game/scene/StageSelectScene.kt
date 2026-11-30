@@ -52,33 +52,26 @@ class StageSelectScene(
         movePage(1)
     }
 
-    // 1-1 블록 터치 영역 (타원 안쪽)
-    private val block11 = PressArea { x, y ->
-        val dx = (x - BLOCK11_X) / BLOCK11_RX
-        val dy = (y - BLOCK11_Y) / BLOCK11_RY
-        dx * dx + dy * dy <= 1f
+    // 스테이지 블록: 페이지 / 배경 그림의 발판 중심과 반지름 (월드 좌표). 타원 안쪽이 터치 영역
+    private class Block(val info: StageInfo, val page: Int, val x: Float, val y: Float, val rx: Float, val ry: Float) {
+        val area = PressArea { px, py ->
+            val dx = (px - x) / rx
+            val dy = (py - y) / ry
+            dx * dx + dy * dy <= 1f
+        }
     }
 
-    // 1-2 블록 터치 영역
-    private val block12 = PressArea { x, y ->
-        val dx = (x - BLOCK12_X) / BLOCK12_RX
-        val dy = (y - BLOCK12_Y) / BLOCK12_RY
-        dx * dx + dy * dy <= 1f
-    }
-
-    // 1-3 블록 터치 영역
-    private val block13 = PressArea { x, y ->
-        val dx = (x - BLOCK13_X) / BLOCK13_RX
-        val dy = (y - BLOCK13_Y) / BLOCK13_RY
-        dx * dx + dy * dy <= 1f
-    }
-
-    // 2-1 블록 터치 영역 (둘째 페이지)
-    private val block21 = PressArea { x, y ->
-        val dx = (x - BLOCK21_X) / BLOCK21_RX
-        val dy = (y - BLOCK21_Y) / BLOCK21_RY
-        dx * dx + dy * dy <= 1f
-    }
+    private val blocks = listOf(
+        Block(Stages.stage1_1, 0, 450f, 294f, 150f, 88f),
+        Block(Stages.stage1_2, 0, 655f, 558f, 150f, 88f),
+        Block(Stages.stage1_3, 0, 971f, 345f, 150f, 88f),
+        Block(Stages.stage2_1, 1, 992f, 226f, 125f, 62f),
+        Block(Stages.stage2_2, 1, 802f, 407f, 125f, 62f),
+        Block(Stages.stage2_3, 1, 817f, 651f, 125f, 62f),
+        Block(Stages.stage3_1, 2, 917f, 321f, 125f, 62f),
+        Block(Stages.stage3_2, 2, 750f, 478f, 125f, 62f),
+        Block(Stages.stage3_3, 2, 863f, 649f, 125f, 62f)
+    )
 
     // 행동력 표시: 오른쪽 위
     private val staminaHud = StaminaHud(WORLD_WIDTH - MARGIN - StaminaHud.WIDTH, MARGIN)
@@ -206,19 +199,11 @@ class StageSelectScene(
         prev.draw(g)
         next.draw(g)
 
-        // 1-1 블록을 누르는 동안 하얗게 빛낸다. (첫 페이지)
-        if (block11.pressed && pos == 0f) {
-            g.oval(
-                BLOCK11_X - BLOCK11_RX, BLOCK11_Y - BLOCK11_RY,
-                BLOCK11_X + BLOCK11_RX, BLOCK11_Y + BLOCK11_RY, glowPaint
-            )
-        }
-
-        if (block21.pressed && pos == 1f) {
-            g.oval(
-                BLOCK21_X - BLOCK21_RX, BLOCK21_Y - BLOCK21_RY,
-                BLOCK21_X + BLOCK21_RX, BLOCK21_Y + BLOCK21_RY, glowPaint
-            )
+        // 누르는 블록을 하얗게 빛낸다. (페이지가 멈춘 뒤)
+        for (b in blocks) {
+            if (b.area.pressed && b.page == page && pos == page.toFloat()) {
+                g.oval(b.x - b.rx, b.y - b.ry, b.x + b.rx, b.y + b.ry, glowPaint)
+            }
         }
 
         staminaHud.draw(g)
@@ -236,13 +221,9 @@ class StageSelectScene(
         prev.onTouch(action, x, y)
         next.onTouch(action, x, y)
 
-        // 페이지가 멈춘 첫 페이지에서만 블록을 누를 수 있다.
-        if (page == 0 && pos == 0f) {
-            if (block11.onTouch(action, x, y)) tryOpen(Stages.stage1_1)
-            if (block12.onTouch(action, x, y)) tryOpen(Stages.stage1_2)
-            if (block13.onTouch(action, x, y)) tryOpen(Stages.stage1_3)
-        } else if (page == 1 && pos == 1f) {
-            if (block21.onTouch(action, x, y)) tryOpen(Stages.stage2_1)
+        // 페이지가 멈춘 뒤에만 블록을 누를 수 있다.
+        for (b in blocks) {
+            if (b.page == page && pos == page.toFloat() && b.area.onTouch(action, x, y)) tryOpen(b.info)
         }
     }
 
@@ -250,30 +231,6 @@ class StageSelectScene(
         const val MARGIN = 36f      // 화면 가장자리 간격
         const val BACK_SIZE = 104f
         const val NAV_SIZE = 120f
-
-        // 1-1 블록의 중심과 반지름 (월드 좌표)
-        const val BLOCK11_X = 450f
-        const val BLOCK11_Y = 294f
-        const val BLOCK11_RX = 150f
-        const val BLOCK11_RY = 88f
-
-        // 1-2 블록
-        const val BLOCK12_X = 655f
-        const val BLOCK12_Y = 558f
-        const val BLOCK12_RX = 150f
-        const val BLOCK12_RY = 88f
-
-        // 1-3 블록 (배경 그림의 1-3 발판 자리)
-        const val BLOCK13_X = 971f
-        const val BLOCK13_Y = 345f
-        const val BLOCK13_RX = 150f
-        const val BLOCK13_RY = 88f
-
-        // 2-1 블록 (둘째 페이지, 배경 그림의 2-1 발판 자리)
-        const val BLOCK21_X = 992f
-        const val BLOCK21_Y = 226f
-        const val BLOCK21_RX = 125f
-        const val BLOCK21_RY = 62f
 
         const val NOTICE_SECONDS = 2.4f
     }
