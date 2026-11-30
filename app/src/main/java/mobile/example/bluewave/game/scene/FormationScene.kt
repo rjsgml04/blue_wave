@@ -17,6 +17,7 @@ import mobile.example.bluewave.game.data.Characters
 import mobile.example.bluewave.game.data.Formation
 import mobile.example.bluewave.game.data.Grade
 import mobile.example.bluewave.game.data.PlayerData
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -52,7 +53,6 @@ class FormationScene(private val onBack: () -> Unit) : Scene {
     // 보유한 수호자 먼저, 등급 높은 순
     private val cards = Characters.all
         .sortedWith(compareByDescending<CharacterData> { it.unlocked }.thenByDescending { it.grade.ordinal })
-        .take(GRID_COLS * GRID_ROWS)
     private val formation = PlayerData.formation()
     private var selected: CharacterData = formation.ids.firstNotNullOfOrNull { id -> id?.let { Characters.byId(it) } } ?: cards.first()
 
@@ -61,15 +61,33 @@ class FormationScene(private val onBack: () -> Unit) : Scene {
         val l = SLOT_LEFT + i * (SLOT_SIZE + SLOT_GAP)
         RectF(l, SLOT_TOP, l + SLOT_SIZE, SLOT_TOP + SLOT_SIZE)
     }
-    private val cardRects = List(cards.size) { i ->
+    // 카드 목록: 세로로 끌어 넘긴다. (보이는 곳은 viewRect 안)
+    private val viewRect = RectF(GRID_LEFT - 10f, VIEW_TOP, GRID_LEFT + GRID_COLS * CARD_W + (GRID_COLS - 1) * CARD_GAP + 10f, VIEW_BOTTOM)
+    private val cardRows = (cards.size + GRID_COLS - 1) / GRID_COLS
+    private val maxScroll = max(0f, cardRows * (CARD_H + CARD_GAP) - CARD_GAP - (VIEW_BOTTOM - GRID_TOP))
+    private var scroll = 0f
+    private var dragging = false
+    private var dragMoved = false
+    private var dragStartY = 0f
+    private var lastY = 0f
+    private var downCard = -1       // 누르기 시작한 카드 (-1 = 없음)
+    private val cardRect = RectF()
+
+    // i번째 카드의 지금 자리 (스크롤 반영)
+    private fun cardRect(i: Int): RectF {
         val l = GRID_LEFT + (i % GRID_COLS) * (CARD_W + CARD_GAP)
-        val t = GRID_TOP + (i / GRID_COLS) * (CARD_H + CARD_GAP)
-        RectF(l, t, l + CARD_W, t + CARD_H)
+        val t = GRID_TOP + (i / GRID_COLS) * (CARD_H + CARD_GAP) - scroll
+        return cardRect.apply { set(l, t, l + CARD_W, t + CARD_H) }
+    }
+
+    private fun cardAt(x: Float, y: Float): Int {
+        if (!viewRect.contains(x, y)) return -1
+        for (i in cards.indices) if (cardRect(i).contains(x, y)) return i
+        return -1
     }
     private val buttonRect = RectF(SIDE_CX - 110f, 650f, SIDE_CX + 110f, 730f)
 
     private val slotAreas = slotRects.map { r -> PressArea { x, y -> r.contains(x, y) } }
-    private val cardAreas = cardRects.map { r -> PressArea { x, y -> r.contains(x, y) } }
     private val buttonArea = PressArea { x, y -> buttonRect.contains(x, y) }
 
     private val dst = RectF()
@@ -114,7 +132,15 @@ class FormationScene(private val onBack: () -> Unit) : Scene {
         Ui.text(g, "카드를 눌러 고르고, 편성 버튼이나 빈 슬롯으로 배치하세요", 640f, 308f, 20f, Color.rgb(200, 232, 250))
 
         Ui.nineSlice(g, panel, panelRect.left, panelRect.top, panelRect.right, panelRect.bottom, 130, 70f)
-        for ((i, c) in cards.withIndex()) drawCard(g, c, cardRects[i], cardAreas[i].pressed)
+        g.save()
+        g.clipRect(viewRect)
+        for ((i, c) in cards.withIndex()) {
+            val r = cardRect(i)
+            if (r.bottom < VIEW_TOP || r.top > VIEW_BOTTOM) continue   // 보이지 않는 줄은 건너뜀
+            drawCard(g, c, r, downCard == i && !dragMoved)
+        }
+        g.restore()
+        if (maxScroll > 0f) drawScrollBar(g)
 
         drawDetail(g)
 
@@ -123,6 +149,16 @@ class FormationScene(private val onBack: () -> Unit) : Scene {
             Ui.box(g, 800f - 230f, 740f, 800f + 230f, 790f, 25f, Color.argb((230 * a).toInt(), 4, 24, 44))
             Ui.text(g, toast, 800f, 765f, 26f, Color.argb((255 * a).toInt(), 255, 255, 255))
         }
+    }
+
+    // 목록 오른쪽의 스크롤 막대
+    private fun drawScrollBar(g: Gfx) {
+        val trackH = VIEW_BOTTOM - VIEW_TOP
+        val barH = trackH * trackH / (trackH + maxScroll)
+        val top = VIEW_TOP + (trackH - barH) * (scroll / maxScroll)
+        val x = viewRect.right + 12f
+        Ui.box(g, x - 4f, VIEW_TOP, x + 4f, VIEW_BOTTOM, 4f, Color.argb(70, 0, 20, 40))
+        Ui.box(g, x - 4f, top, x + 4f, top + barH, 4f, Color.argb(210, 160, 225, 250))
     }
 
     // 초상화(정사각형)를 box 모양에 맞춰 가운데를 잘라 그린다.
@@ -247,8 +283,28 @@ class FormationScene(private val onBack: () -> Unit) : Scene {
 
     override fun onTouch(action: Int, x: Float, y: Float) {
         back.onTouch(action, x, y)
-        for ((i, area) in cardAreas.withIndex()) {
-            if (area.onTouch(action, x, y)) selected = cards[i]
+        when (action) {
+            MotionEvent.ACTION_DOWN -> if (viewRect.contains(x, y)) {
+                dragging = true
+                dragMoved = false
+                dragStartY = y
+                lastY = y
+                downCard = cardAt(x, y)
+            }
+            MotionEvent.ACTION_MOVE -> if (dragging) {
+                if (abs(y - dragStartY) > DRAG_SLOP) dragMoved = true
+                if (dragMoved) scroll = (scroll - (y - lastY)).coerceIn(0f, maxScroll)
+                lastY = y
+            }
+            MotionEvent.ACTION_UP -> if (dragging) {
+                if (!dragMoved && downCard >= 0 && cardAt(x, y) == downCard) selected = cards[downCard]   // 짧게 눌러야 고른다.
+                dragging = false
+                downCard = -1
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                downCard = -1
+            }
         }
         for ((i, area) in slotAreas.withIndex()) {
             if (!area.onTouch(action, x, y)) continue
@@ -276,12 +332,14 @@ class FormationScene(private val onBack: () -> Unit) : Scene {
         const val SLOT_TOP = 170f
         const val SLOT_LEFT = 640f - (5 * SLOT_SIZE + 4 * SLOT_GAP) / 2f
         const val GRID_COLS = 8
-        const val GRID_ROWS = 2
         const val CARD_W = 108f
         const val CARD_H = 144f
         const val CARD_GAP = 14f
         const val GRID_LEFT = 640f - (GRID_COLS * CARD_W + (GRID_COLS - 1) * CARD_GAP) / 2f
         const val GRID_TOP = 410f
+        const val VIEW_TOP = 398f        // 카드 목록이 보이는 세로 범위
+        const val VIEW_BOTTOM = 764f
+        const val DRAG_SLOP = 14f        // 이만큼 움직이면 누름이 아니라 끌기
         const val SIDE_CX = 1418f
         const val SIDE_TOP = 98f
         const val SIDE_H = 680f
