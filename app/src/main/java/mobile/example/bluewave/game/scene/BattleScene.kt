@@ -867,8 +867,9 @@ class BattleScene(
 
     // 피해 + 기여도 기록 (실제로 깎인 양만)
     private fun dealHit(ownerId: String, ownerTeam: Team, t: BattleUnit, damage: Int) {
-        val real = damage.coerceIn(0, max(0, t.hp))
-        hit(t, damage)
+        val dmg = if (t.guard) max(1, (damage * GUARD_DAMAGE_MUL).toInt()) else damage   // 방패 수호는 받는 피해가 줄어든다.
+        val real = dmg.coerceIn(0, max(0, t.hp))
+        hit(t, dmg)
         if (t.guard) t.blockFlash = BLOCK_FLASH_SECONDS
         if (ownerTeam == Team.UNIT) {
             contrib[ownerId]?.let { it.dealt += real }
@@ -1758,6 +1759,7 @@ class BattleScene(
 
         const val ALLY_HEIGHT = 170f
         const val BLOCK_FLASH_SECONDS = 0.45f   // 방어막이 번쩍이는 시간
+        const val GUARD_DAMAGE_MUL = 0.5f       // 방패 수호가 받는 피해 배율
         const val BARRIER_X = 85f               // 방어막 위치 (몸 앞 / 바닥 위)
         const val BARRIER_Y = 100f
         const val ARC_POINTS = 14
