@@ -45,8 +45,9 @@ class CharacterData(
     val guard: Boolean = false                   // true면 방패 수호 연출 (맞을 때 방어막이 번쩍인다.)
 ) {
     // 쓸 수 있는지: 뽑기 캐릭터는 뽑은 뒤, 스테이지 캐릭터는 그 스테이지를 클리어한 뒤, 나머지는 처음부터
+    // (Characters.UNLOCK_ALL이 true면 모두 처음부터 쓴다.)
     val unlocked: Boolean
-        get() = when {
+        get() = Characters.UNLOCK_ALL || when {
             gacha -> PlayerData.isOwned(id)
             unlockStage != null -> PlayerData.isCleared(unlockStage)
             else -> true
@@ -190,6 +191,9 @@ object Characters {
     fun byId(id: String): CharacterData? = all.firstOrNull { it.id == id }
 
     // 뽑기에서 나오는 수호자
+    // true면 보유 여부와 상관없이 모든 수호자를 편성하고 소환할 수 있다. (해금 규칙을 되살리려면 false)
+    const val UNLOCK_ALL = true
+
     val gachaPool: List<CharacterData> get() = all.filter { it.gacha }
 
     // 이 스테이지를 클리어하면 구출되는 수호자
