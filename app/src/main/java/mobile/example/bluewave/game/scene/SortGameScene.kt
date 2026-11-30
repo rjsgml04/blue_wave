@@ -112,12 +112,12 @@ class SortGameScene(private val onBack: () -> Unit) : Scene {
 
     private fun spawn() {
         val type = trashOf(rnd.nextInt(4))
-        val img = when (type) {
-            Trash.PLASTIC -> listOf(R.drawable.interface_trash_plastic_bottle, R.drawable.interface_trash_plastic_bag, R.drawable.interface_trash_plastic_rings)
-            Trash.METAL -> listOf(R.drawable.interface_trash_metal_can, R.drawable.interface_trash_metal_bolt, R.drawable.interface_trash_metal_hook)
-            Trash.GLASS -> listOf(R.drawable.interface_trash_glass_bottle, R.drawable.interface_trash_glass_shard, R.drawable.interface_trash_glass_jar)
-            Trash.OIL -> listOf(R.drawable.interface_trash_oil_barrel, R.drawable.interface_trash_oil_puddle, R.drawable.interface_trash_oil_rag)
-        }.random(rnd)
+        val img = when (type) {   // 쓰레기통에 그려진 아이콘과 같은 그림만 떠다닌다. (통과 모양이 달라 헷갈리지 않게)
+            Trash.PLASTIC -> R.drawable.interface_sort_item_plastic
+            Trash.METAL -> R.drawable.interface_sort_item_metal
+            Trash.GLASS -> R.drawable.interface_sort_item_glass
+            Trash.OIL -> R.drawable.interface_sort_item_oil
+        }
         val elapsed = GAME_SECONDS - left
         val speed = (150f + elapsed * 3f + rnd.nextFloat() * 50f) * speedMul   // 시간이 갈수록 빨라진다.
         items.add(Item(type, img, WORLD_WIDTH + 90f, 170f + rnd.nextFloat() * 330f, -speed, 118f + rnd.nextFloat() * 22f, rnd.nextFloat() * 6.28f))
