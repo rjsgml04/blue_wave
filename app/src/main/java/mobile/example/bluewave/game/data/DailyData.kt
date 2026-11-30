@@ -53,8 +53,8 @@ class Bounty(
 // ───────── 떠돌이 문어 상인 ─────────
 
 enum class Merchant(val label: String, val window: String, val startHour: Int, val endHour: Int) {
-    NORMAL("떠돌이 문어", "12:00 ~ 14:00", 12, 14),
-    PIRATE("해적 문어", "19:00 ~ 21:00", 19, 21)
+    NORMAL("떠돌이 문어", "12:00 ~ 16:00", 12, 16),
+    PIRATE("해적 문어", "17:00 ~ 22:00", 17, 22)
 }
 
 // 교환 품목: 재료(cost)를 내고 보상(reward)을 받는다.
