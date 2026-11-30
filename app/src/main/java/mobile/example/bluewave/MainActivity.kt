@@ -17,6 +17,7 @@ import mobile.example.bluewave.game.data.DailyData
 import mobile.example.bluewave.game.data.PlayerData
 import mobile.example.bluewave.game.data.StageInfo
 import mobile.example.bluewave.game.scene.BattleScene
+import mobile.example.bluewave.game.data.Raid
 import mobile.example.bluewave.game.scene.BountyScene
 import mobile.example.bluewave.game.scene.FormationScene
 import mobile.example.bluewave.game.scene.GachaScene
@@ -70,9 +71,17 @@ class MainActivity : ComponentActivity() {
                 onSort = { gameView.changeScene { SortGameScene(onBack = { showLobby() }) } },
                 onShop = { gameView.changeScene { OctopusShopScene(onBack = { showLobby() }) } },
                 onFormation = { gameView.changeScene { FormationScene(onBack = { showLobby() }) } },
-                onRaid = { gameView.changeScene { RaidScene(onBack = { showLobby() }) } }
+                onRaid = { showRaid() }
             )
         }
+    }
+
+    private fun showRaid() {
+        gameView.changeScene { RaidScene(onBack = { showLobby() }, onChallenge = { showRaidBattle() }) }
+    }
+
+    private fun showRaidBattle() {
+        gameView.changeScene { BattleScene(Raid.stage, onBack = { showRaid() }) }
     }
 
     private fun showGacha() {

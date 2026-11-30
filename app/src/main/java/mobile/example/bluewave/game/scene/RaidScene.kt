@@ -10,12 +10,13 @@ import mobile.example.bluewave.game.component.Ui
 import mobile.example.bluewave.game.core.Assets
 import mobile.example.bluewave.game.core.Gfx
 import mobile.example.bluewave.game.core.Scene
+import mobile.example.bluewave.game.data.PlayerData
+import mobile.example.bluewave.game.data.Bosses
 import kotlin.math.min
 import kotlin.math.sin
 
-// 레이드 입장 화면. 보스 소개, 체력, 클리어 보상 미리보기를 보여 준다.
-// 보스전은 아직 없어서 "도전"은 준비 중 안내만 띄운다.
-class RaidScene(private val onBack: () -> Unit) : Scene {
+// 레이드 입장 화면. 보스 소개, 체력, 클리어 보상 미리보기를 보여 준다. "도전"은 행동력을 쓰고 보스전을 시작한다.
+class RaidScene(private val onBack: () -> Unit, private val onChallenge: () -> Unit) : Scene {
 
     private val back = Ui.backButton(onBack)
     private val imgPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -39,6 +40,8 @@ class RaidScene(private val onBack: () -> Unit) : Scene {
     private val dst = RectF()
     private var time = 0f
     private var toastTime = 0f
+    private val boss = Bosses.dragon
+    private val bossImage = Assets.bitmap(boss.move[0])
 
     override fun update(dt: Float) {
         time += dt
@@ -65,19 +68,24 @@ class RaidScene(private val onBack: () -> Unit) : Scene {
         if (toastTime > 0f) {
             val a = min(1f, toastTime / 0.4f)
             Ui.box(g, 800f - 220f, 740f, 800f + 220f, 790f, 25f, Color.argb((230 * a).toInt(), 4, 24, 44))
-            Ui.text(g, "보스전은 준비 중이에요", 800f, 765f, 28f, Color.argb((255 * a).toInt(), 255, 255, 255))
+            Ui.text(g, "행동력이 부족해요", 800f, 765f, 28f, Color.argb((255 * a).toInt(), 255, 255, 255))
         }
     }
 
-    // 왼쪽: 보스 소개 (붉은 숨결이 도는 패널. 보스 그림은 에셋이 오면 넣는다.)
+    // 왼쪽: 보스 소개 (붉은 숨결이 도는 패널)
     private fun drawBoss(g: Gfx) {
         val w = PANEL_H * panel.width / panel.height
         dst.set(60f, PANEL_TOP, 60f + w, PANEL_TOP + PANEL_H)
         g.bitmap(panel, null, dst, imgPaint)
         val cx = 60f + w / 2f
-        Ui.text(g, "오염된 심해룡", cx, PANEL_TOP + PANEL_H * 0.075f, 30f, Color.rgb(255, 232, 170))
+        Ui.text(g, boss.name, cx, PANEL_TOP + PANEL_H * 0.075f, 30f, Color.rgb(255, 232, 170))
         val pulse = 0.5f + 0.5f * sin(time * 2.4f)
         g.glow(cx, PANEL_TOP + PANEL_H * 0.5f, 260f, Color.argb((60 + 50 * pulse).toInt(), 255, 60, 40))
+        val h = BOSS_IMAGE_H
+        val iw = h * bossImage.width / bossImage.height
+        val bottom = PANEL_TOP + PANEL_H * 0.78f - 4f * sin(time * 2f)
+        dst.set(cx - iw / 2f, bottom - h, cx + iw / 2f, bottom)
+        g.bitmap(bossImage, null, dst, imgPaint)
     }
 
     // 가운데: 경고, 보스 체력, 도전 버튼
@@ -132,7 +140,9 @@ class RaidScene(private val onBack: () -> Unit) : Scene {
 
     override fun onTouch(action: Int, x: Float, y: Float) {
         back.onTouch(action, x, y)
-        if (challengeArea.onTouch(action, x, y)) toastTime = 1.6f
+        if (challengeArea.onTouch(action, x, y)) {
+            if (PlayerData.spendStamina(CHALLENGE_STAMINA)) onChallenge() else toastTime = 1.6f
+        }
     }
 
     private companion object {
@@ -140,5 +150,7 @@ class RaidScene(private val onBack: () -> Unit) : Scene {
         const val PANEL_TOP = 170f
         const val PANEL_H = 600f
         const val CENTER_X = 1050f
+        const val BOSS_IMAGE_H = 330f
+        const val CHALLENGE_STAMINA = 1
     }
 }

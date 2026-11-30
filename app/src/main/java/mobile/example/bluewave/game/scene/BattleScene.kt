@@ -24,6 +24,7 @@ import mobile.example.bluewave.game.data.Currency
 import mobile.example.bluewave.game.data.DailyData
 import mobile.example.bluewave.game.data.EnemySpawn
 import mobile.example.bluewave.game.data.PlayerData
+import mobile.example.bluewave.game.data.BossData
 import mobile.example.bluewave.game.data.Pose
 import mobile.example.bluewave.game.data.Team
 import mobile.example.bluewave.game.data.UnitStats
@@ -86,9 +87,14 @@ class BattleScene(
     }
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    // 요새 위치
+    // 레이드: 적 성 없이 보스를 쓰러뜨린다. 맵이 2배로 길다. (뒤쪽 절반은 배경을 뒤집어 이어 붙인다.)
+    private val boss = info.boss
+    private val mapWidth = MAP_WIDTH * info.mapScale
+    private val segments = if (info.mapScale > 1f) SEGMENTS + MIRRORED_SEGMENTS else SEGMENTS
+
+    // 요새 위치 (레이드에서 적 요새는 그리지 않고 맵 끝 자리만 쓴다.)
     private val allyRect = towerRect(allyTower.width, allyTower.height, ALLY_CENTER_X)
-    private val enemyRect = towerRect(enemyCastle.width, enemyCastle.height, MAP_WIDTH - ALLY_CENTER_X)
+    private val enemyRect = towerRect(enemyCastle.width, enemyCastle.height, mapWidth - ALLY_CENTER_X)
 
     // ── 전투 유닛 ──
     // 아군/적/요새 모두 BattleUnit. 반대 진영의 가장 가까운 것을 공격한다.
@@ -110,8 +116,13 @@ class BattleScene(
         val death: List<Int> = emptyList(),  // 쓰러질 때 보여 줄 그림 (없으면 바로 사라진다.)
         val plodFps: Float = 0f,             // 0보다 크면 뚜벅뚜벅 걷는다.
         val mortar: Boolean = false,         // 공격이 박격포탄 (즉시 피해 대신 포탄을 쏜다.)
-        val guard: Boolean = false           // 방패 수호 (맞으면 방어막이 번쩍인다.)
+        val guard: Boolean = false,          // 방패 수호 (맞으면 방어막이 번쩍인다.)
+        val boss: Boolean = false            // 레이드 보스 (넉백 면역, 패턴 공격)
     ) {
+        var bossState = BossState.WALK
+        var bossTime = 0f        // 보스 패턴 단계가 된 뒤 흐른 시간
+        var bossFired = false    // 이번 단계의 피해를 이미 냈는가
+        var forceFrame = 0       // 0이 아니면 포즈 대신 이 그림을 그린다. (보스)
         // 한 걸음 진행도 0~1
         val stepFrac: Float get() = (age * plodFps / 3f) % 1f
         var hp = stats.maxHp
@@ -184,15 +195,25 @@ class BattleScene(
 
     private val units = ArrayList<BattleUnit>().apply {
         add(BattleUnit(Team.UNIT, "ally_tower", emptyMap(), emptyMap(), towerStats(PlayerData.castleHp()), allyRect.centerX(), true, allyRect.width() / 2f))
-        add(BattleUnit(Team.ENEMY, "enemy_castle", emptyMap(), emptyMap(), towerStats(info.enemyCastleHp), enemyRect.centerX(), true, enemyRect.width() / 2f))
+        if (boss == null) {
+            add(BattleUnit(Team.ENEMY, "enemy_castle", emptyMap(), emptyMap(), towerStats(info.enemyCastleHp), enemyRect.centerX(), true, enemyRect.width() / 2f))
+        } else {
+            add(BattleUnit(
+                Team.ENEMY, "raid_boss", Pose.entries.associateWith { boss.move }, emptyMap(),
+                UnitStats(maxHp = boss.hp, attack = 0, range = 0f, speed = boss.speed, attackInterval = 0f),
+                mapWidth - BOSS_START_GAP, halfWidth = boss.halfWidth, drawHeight = boss.drawHeight, death = boss.death, boss = true
+            ).also { it.pose = Pose.IDLE })
+        }
     }
+    private val breaths = ArrayList<Breath>()   // 날아가는 보스의 브레스
+    private val ballFrames = boss?.ball?.map { Assets.bitmap(it) } ?: emptyList()
     private val corpses = ArrayList<BattleUnit>()   // 쓰러지는 동작을 보여 주는 중인 적
 
     private val oilFx = OilFx(GROUND_Y + 28f)   // 녹슨 드럼통의 기름 뿌리기
     private val mortarFx = MortarFx(GROUND_Y + 30f, (1..6).map { Assets.bitmap(MORTAR_SHELL[it - 1]) }, ::mortarLand)
     private val spawnTimers = FloatArray(info.spawns.size) { info.spawns[it].firstDelay }   // 등장 규칙별 남은 시간
     private val allyCastle = units[0]
-    private val enemyCastleUnit = units[1]
+    private val enemyCastleUnit = units[1]   // 레이드에서는 보스
 
     // 소환 칸 (null = 빈 칸). 편성 화면에서 정한 수호자
     private val slotUnits = PlayerData.formation().let { f -> Array(SLOT_COLS * SLOT_ROWS) { i -> f.ids.getOrNull(i)?.let { Characters.byId(it) } } }
@@ -292,7 +313,7 @@ class BattleScene(
     private var zoom = DEFAULT_ZOOM       // 두 손가락으로 MIN_ZOOM ~ MAX_ZOOM 사이에서 바꾼다.
     private val viewWidth get() = WORLD_WIDTH / zoom                // 한 번에 보이는 맵 구간 (가로)
     private val cameraY get() = FEET_Y - FEET_SCREEN_Y / zoom       // 세로는 땅에 고정: 줌이 바뀌어도 발이 화면의 같은 높이에 있다.
-    private val maxCameraX get() = MAP_WIDTH - viewWidth
+    private val maxCameraX get() = mapWidth - viewWidth
 
     private var dragging = false
     private var lastTouchX = 0f           // 직전 터치 x (월드 좌표)
@@ -577,7 +598,7 @@ class BattleScene(
     private fun knightHit(u: BattleUnit, index: Int): Float {
         val t = u.target
         strike(u)
-        return if (t == null) Float.NaN else t.x - (if (t.structure) t.halfWidth else 60f * knightScale)
+        return if (t == null) Float.NaN else t.x - (if (t.halfWidth > 0f) t.halfWidth else 60f * knightScale)
     }
 
     private fun updateUnits(dt: Float) {
@@ -624,13 +645,119 @@ class BattleScene(
         updateBubbles(dt)
         oilFx.update(dt)
         mortarFx.update(dt)
+        updateBreaths(dt)
         shake = 0f
         flash = 0f
         for (u in units) u.motion?.let {
             shake = max(shake, it.shake)
             flash = max(flash, it.flash)
         }
+        if (bossShake > 0f) {
+            shake = max(shake, BOSS_SHAKE * bossShake / BOSS_SHAKE_SECONDS)
+            bossShake -= dt
+        }
         checkResult()
+    }
+
+    // ── 레이드 보스 ──
+    // 걷다가 앞에 아군이 닿으면: 앞발 공격 -> (끝나면 즉시) 브레스 -> 휴식 -> 다시 걷기
+    private enum class BossState { WALK, CLAW, BREATH, REST }
+
+    // 브레스 연출 (피해는 뿜는 순간 범위 안 전체에 이미 들어갔다.)
+    private class Breath(var x: Float, val dir: Float, val range: Float) {
+        var age = 0f
+        var traveled = 0f
+    }
+
+    private var bossShake = 0f
+
+    private fun setBoss(u: BattleUnit, state: BossState) {
+        u.bossState = state
+        u.bossTime = 0f
+        u.bossFired = false
+    }
+
+    private fun updateBoss(u: BattleUnit, b: BossData, dt: Float) {
+        u.bossTime += dt
+        val t = u.bossTime
+        when (u.bossState) {
+            BossState.WALK -> {
+                val target = nearestOpponent(u)
+                if (target != null && gap(u, target) <= b.clawRange) {
+                    setBoss(u, BossState.CLAW)
+                    return
+                }
+                u.x += u.dir * u.stats.speed * dt   // 번개/물방울 슬로우는 받지 않는다.
+                u.forceFrame = b.move[(u.age * b.moveFps).toInt() % b.move.size]
+            }
+            BossState.CLAW -> {
+                u.forceFrame = b.claw[min(b.claw.size - 1, (t / b.clawSeconds * b.claw.size).toInt())]
+                if (!u.bossFired && t >= b.clawSeconds * b.clawHitAt) {
+                    u.bossFired = true
+                    bossShake = BOSS_SHAKE_SECONDS
+                    val hitX = u.x + u.dir * b.clawPointX   // 앞발이 닿는 자리
+                    for (o in units) {
+                        if (o.team == Team.UNIT && o.hp > 0 && inZone(o, hitX, u.dir, CLAW_FRONT, CLAW_BACK)) dealHit("raid_boss", Team.ENEMY, o, b.clawDamage)
+                    }
+                }
+                if (t >= b.clawSeconds) setBoss(u, BossState.BREATH)   // 앞발이 끝나면 곧바로 브레스
+            }
+            BossState.BREATH -> {
+                u.forceFrame = b.breath[min(b.breath.size - 1, (t / b.breathSeconds * b.breath.size).toInt())]
+                if (!u.bossFired && t >= b.breathSeconds * b.breathFireAt) {
+                    u.bossFired = true
+                    val mouthX = u.x + u.dir * b.mouthX
+                    breaths.add(Breath(mouthX, u.dir, b.breathRange - ballFrames[0].width * b.ballScale / 2f))   // 불덩이 앞끝이 피해 범위 끝에 닿는다.
+                    for (o in units) {   // 범위 공격: 입 기준 앞 breathRange + BREATH_EXTRA ~ 뒤 BREATH_BACK 안의 아군(요새 포함) 전체
+                        if (o.team == Team.UNIT && o.hp > 0 && inZone(o, mouthX, u.dir, b.breathRange + BREATH_EXTRA, BREATH_BACK)) dealHit("raid_boss", Team.ENEMY, o, b.breathDamage)
+                    }
+                }
+                if (t >= b.breathSeconds) setBoss(u, BossState.REST)
+            }
+            BossState.REST -> {
+                u.forceFrame = b.move[0]
+                if (t >= BOSS_REST_SECONDS) setBoss(u, BossState.WALK)
+            }
+        }
+    }
+
+    // 기준점 x에서 보스가 보는 방향으로 front, 반대로 back 안에 대상의 몸이 걸치면 true
+    private fun inZone(o: BattleUnit, x: Float, dir: Float, front: Float, back: Float): Boolean {
+        val d = (o.x - x) * dir
+        val half = max(o.halfWidth, BODY_HALF_WIDTH)
+        return d - half <= front && d + half >= -back
+    }
+
+    // 브레스 연출: 앞으로 뻗어 나가다 사라진다.
+    private fun updateBreaths(dt: Float) {
+        val iter = breaths.iterator()
+        while (iter.hasNext()) {
+            val br = iter.next()
+            br.age += dt
+            val step = BREATH_SPEED * dt
+            br.x += br.dir * step
+            br.traveled += step
+            if (br.traveled >= br.range) iter.remove()
+        }
+    }
+
+    private fun drawBreaths(g: Gfx) {
+        val b = boss ?: return
+        val cy = GROUND_Y + 30f - b.mouthY
+        for (br in breaths) {
+            val bmp = ballFrames[(br.age * BALL_FPS).toInt() % ballFrames.size]
+            val w = bmp.width * b.ballScale
+            val h = bmp.height * b.ballScale
+            val fade = ((br.range - br.traveled) / BREATH_FADE_LENGTH).coerceIn(0f, 1f)
+            g.glow(br.x, cy, 170f, Color.argb((80 * fade).toInt(), 150, 255, 70))
+            bitmapPaint.alpha = (255 * fade).toInt()
+            g.save()
+            if (br.dir < 0f) g.scale(-1f, 1f, br.x, 0f)   // 그림은 오른쪽으로 날아간다.
+            dst.set(br.x - w / 2f, cy - h / 2f, br.x + w / 2f, cy + h / 2f)
+            g.bitmap(bmp, null, dst, bitmapPaint)
+            g.restore()
+            bitmapPaint.alpha = 255
+        }
     }
 
     // 박격포: 입구에서 대상 위치로 포탄을 쏜다. 닿으면 그 주변의 아군 전체가 피해를 입는다.
@@ -668,9 +795,10 @@ class BattleScene(
 
     // 성이 무너지면 종료. 보상은 한 번만.
     private fun checkResult() {
-        if (enemyCastleUnit.hp <= 0) {
+        // 레이드는 보스가 쓰러지는 동작을 다 보여 준 뒤에 승리
+        if (enemyCastleUnit.hp <= 0 && (boss == null || !corpses.contains(enemyCastleUnit))) {
             result = Result.WIN
-            PlayerData.markCleared(info.id)
+            if (!info.isRaid) PlayerData.markCleared(info.id)
             DailyData.addKills(enemyKills)
             DailyData.addClear()
             PlayerData.add(Currency.PEARL, info.rewardPearl)
@@ -756,7 +884,7 @@ class BattleScene(
 
     // distance만큼 밀어내고 공격을 끊는다.
     private fun startKnockback(t: BattleUnit, distance: Float) {
-        if (t.structure || t.hp <= 0) return
+        if (t.structure || t.boss || t.hp <= 0) return
         t.knockDistance = if (t.knockTime >= 0f) max(distance, t.knockDistance) else distance
         t.knockTime = 0f
         t.knockFromX = t.x
@@ -836,6 +964,10 @@ class BattleScene(
     }
 
     private fun updateUnit(u: BattleUnit, dt: Float) {
+        if (u.boss) {
+            boss?.let { updateBoss(u, it, dt) }
+            return
+        }
         val motion = u.motion
         if (motion != null) {
             updateMotionUnit(u, motion, dt)
@@ -911,6 +1043,7 @@ class BattleScene(
         for (u in units) if (!u.structure) drawUnit(g, u)   // 요새는 drawTower로 그린다.
         oilFx.drawDrops(g)
         mortarFx.drawShells(g)
+        drawBreaths(g)
         for (u in units) if (!u.structure) drawSlowMark(g, u)
         drawBubbles(g)
         knightFx.draw(g)
@@ -1004,7 +1137,7 @@ class BattleScene(
             return
         }
         if (u.elite) drawEliteAura(g, u)
-        drawFrame(g, u, frameOf(u, u.pose), 255)
+        drawFrame(g, u, if (u.forceFrame != 0) u.forceFrame else frameOf(u, u.pose), 255)
         if (u.guard) drawBarrier(g, u)
         // 직전 그림을 겹쳐 서서히 지운다.
         if (u.fadeTime < FADE_SECONDS) drawFrame(g, u, u.prevFrame, ((1f - u.fadeTime / FADE_SECONDS) * 255f).toInt())
@@ -1162,7 +1295,7 @@ class BattleScene(
 
         drawBackground(g)
         drawTower(g, allyTower, allyRect)
-        drawTower(g, enemyCastle, enemyRect)
+        if (boss == null) drawTower(g, enemyCastle, enemyRect)
         drawUnits(g)
         g.restore()
         if (flash > 0f) {
@@ -1176,7 +1309,7 @@ class BattleScene(
         drawPauseButton(g)
         drawShells(g)
         drawCastleHp(g, allyCastle, allyHpRect, "아군 성", Color.rgb(90, 220, 200))
-        drawCastleHp(g, enemyCastleUnit, enemyHpRect, "적 성", Color.rgb(255, 120, 90))
+        drawCastleHp(g, enemyCastleUnit, enemyHpRect, if (boss != null) "보스" else "적 성", Color.rgb(255, 120, 90))
         drawSummonPanel(g)
         drawShellUp(g)
         drawCastleButton(g)
@@ -1479,7 +1612,7 @@ class BattleScene(
     // 배경 구간 (화면 밖은 건너뜀)
     private fun drawBackground(g: Gfx) {
         var x = 0f
-        for (seg in SEGMENTS) {
+        for (seg in segments) {
             val w = (seg.srcEnd - seg.srcStart).let { if (it < 0) -it else it } * IMAGE_WIDTH
             if (x + w >= cameraX && x <= cameraX + viewWidth) drawSegment(g, seg, x, w)
             x += w
@@ -1518,7 +1651,7 @@ class BattleScene(
         val barH = 14f
         val left = (WORLD_WIDTH - barW) / 2f
         val top = 96f   // 아래쪽은 소환 칸이 차지해서 제목 밑에 둔다
-        val scale = barW / MAP_WIDTH
+        val scale = barW / mapWidth
 
         barPaint.style = Paint.Style.FILL
         barPaint.color = Color.argb(110, 0, 20, 40)
@@ -1528,7 +1661,8 @@ class BattleScene(
         barPaint.color = Color.rgb(80, 190, 255)
         g.circle(left + allyRect.centerX() * scale, top + barH / 2f, 7f, barPaint)
         barPaint.color = Color.rgb(170, 110, 70)
-        g.circle(left + enemyRect.centerX() * scale, top + barH / 2f, 7f, barPaint)
+        val foeX = if (boss != null) enemyCastleUnit.x else enemyRect.centerX()   // 레이드: 보스 위치
+        g.circle(left + foeX * scale, top + barH / 2f, 7f, barPaint)
 
         barPaint.style = Paint.Style.STROKE
         barPaint.strokeWidth = 3f
@@ -1737,6 +1871,21 @@ class BattleScene(
         const val FEET_Y = GROUND_Y + 30f   // 적의 발 높이(맵 좌표). 줌이 바뀌어도 이 높이가 화면의 같은 자리에 온다.
         // 기본 배율에서 발이 오는 화면 y
         const val FEET_SCREEN_Y = (FEET_Y - (WORLD_HEIGHT - WORLD_HEIGHT / DEFAULT_ZOOM)) * DEFAULT_ZOOM
+        // 레이드 보스: 걷기 속도 / 앞발 / 브레스 / 휴식 / 날아가는 브레스
+        const val BOSS_START_GAP = 300f      // 맵 오른쪽 끝에서 이만큼 안쪽에서 시작
+        const val CLAW_FRONT = 260f          // 앞발 피해 범위: 닿는 자리 기준 앞 / 뒤 (뒤는 몸통 안쪽에 붙은 아군까지)
+        const val CLAW_BACK = 300f
+        const val BREATH_BACK = 300f         // 브레스 피해 범위 뒤쪽 (입 기준, 몸통 안쪽까지)
+        const val BREATH_EXTRA = 400f        // 피해 범위는 이펙트 끝보다 이만큼 더 길다.
+        const val BOSS_REST_SECONDS = 3.5f   // 브레스 후 휴식
+        const val BODY_HALF_WIDTH = 50f      // 일반 아군의 몸 반폭 (브레스 판정용)
+        const val BREATH_SPEED = 1500f       // 연출이 뻗는 속도 (피해는 즉시)
+        const val BREATH_FADE_LENGTH = 140f
+        const val BALL_FPS = 14f
+        const val BOSS_SHAKE = 16f
+        const val BOSS_SHAKE_SECONDS = 0.3f
+        val MIRRORED_SEGMENTS = listOf(Segment(1f, 0.45f), Segment(0.45f, 0.5f), Segment(0.5f, 0f))
+
         const val ALLY_CENTER_X = 200f   // 아군 요새 중심 x (적 요새는 MAP_WIDTH - 200)
     }
 }
