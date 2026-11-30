@@ -67,6 +67,7 @@ object DailyData {
     private lateinit var prefs: SharedPreferences
 
     const val SORT_FREE_PLAYS = 3
+    const val RAID_FREE_TRIES = 3   // 레이드 하루 도전 횟수
     const val BOUNTY_BONUS = 10   // 3장을 모두 끝낸 보너스 (정화 조각)
 
     fun init(context: Context) {
@@ -161,6 +162,18 @@ object DailyData {
         if (!bountyBonusReady()) return false
         PlayerData.addShards(BOUNTY_BONUS)
         prefs.edit().putBoolean("bounty_bonus", true).apply()
+        return true
+    }
+
+    // ───────── 레이드 ─────────
+
+    fun raidTriesLeft(): Int = if (prefs.getString("raid_date", "") == today()) maxOf(0, RAID_FREE_TRIES - prefs.getInt("raid_used", 0)) else RAID_FREE_TRIES
+
+    // 도전 한 번을 쓴다. 남은 횟수가 없으면 false (자정에 초기화)
+    fun useRaidTry(): Boolean {
+        if (raidTriesLeft() <= 0) return false
+        val used = if (prefs.getString("raid_date", "") == today()) prefs.getInt("raid_used", 0) else 0
+        prefs.edit().putString("raid_date", today()).putInt("raid_used", used + 1).apply()
         return true
     }
 

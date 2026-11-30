@@ -165,6 +165,13 @@ object PlayerData {
         prefs.edit().putBoolean("cleared_$stageId", true).apply()
     }
 
+    // 레이드 클리어 누적 횟수 (0이면 첫 클리어 보너스를 받는다.)
+    fun raidClears(): Int = prefs.getInt("raid_clears", 0)
+
+    fun addRaidClear() {
+        prefs.edit().putInt("raid_clears", raidClears() + 1).apply()
+    }
+
     // ───────── 수호자 보유 (뽑기로만 얻는다) ─────────
 
     fun isOwned(id: String): Boolean = prefs.getBoolean("owned_$id", false)

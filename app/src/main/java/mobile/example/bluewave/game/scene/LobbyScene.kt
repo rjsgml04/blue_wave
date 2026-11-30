@@ -371,7 +371,8 @@ class LobbyScene(
             val alert = when (i) {
                 0 -> !DailyData.journalClaimedToday()
                 1 -> DailyData.bountyAlert()
-                2, 4 -> false
+                2 -> false
+                4 -> DailyData.raidTriesLeft() > 0
                 else -> merchant != null
             }
             if (alert) Ui.alertDot(g, b.cx + DAILY_R * 0.8f, DAILY_Y - DAILY_R * 0.8f)

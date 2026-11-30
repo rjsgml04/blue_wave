@@ -177,6 +177,7 @@ class BattleScene(
 
     // 첫 클리어 시 구출되는 수호자
     private val rescued = if (!PlayerData.isCleared(info.id)) Characters.rescuedBy(info.id) else emptyList()
+    private val firstClearBonus = if (info.isRaid && PlayerData.raidClears() == 0) info.firstClearPearl else 0   // 레이드 첫 클리어 보너스 (진주)
 
     // 수호자별 기여도: 딜량 / 처치 / 받은 피해
     private class Stat(val data: CharacterData) {
@@ -263,7 +264,7 @@ class BattleScene(
     // 결과 팝업 (결과가 나면 전투 정지)
     private enum class Result { WIN, LOSE }
     private var result: Result? = null
-    private val resultHeight = RESULT_H + if (rescued.isNotEmpty()) RESCUE_EXTRA_H else 0f
+    private val resultHeight = RESULT_H + if (rescued.isNotEmpty() || firstClearBonus > 0) RESCUE_EXTRA_H else 0f
     private val resultPanel = RectF(
         RESULT_LEFT, (WORLD_HEIGHT - resultHeight) / 2f,
         RESULT_LEFT + RESULT_W, (WORLD_HEIGHT + resultHeight) / 2f
@@ -798,10 +799,10 @@ class BattleScene(
         // 레이드는 보스가 쓰러지는 동작을 다 보여 준 뒤에 승리
         if (enemyCastleUnit.hp <= 0 && (boss == null || !corpses.contains(enemyCastleUnit))) {
             result = Result.WIN
-            if (!info.isRaid) PlayerData.markCleared(info.id)
+            if (info.isRaid) PlayerData.addRaidClear() else PlayerData.markCleared(info.id)
             DailyData.addKills(enemyKills)
             DailyData.addClear()
-            PlayerData.add(Currency.PEARL, info.rewardPearl)
+            PlayerData.add(Currency.PEARL, info.rewardPearl + firstClearBonus)
             PlayerData.add(Currency.CORAL, info.rewardCoral)
             buildGraph()
         } else if (allyCastle.hp <= 0) {
@@ -1328,8 +1329,15 @@ class BattleScene(
         uiTextPaint.color = Color.WHITE
 
         if (win) {
-            drawReward(g, Currency.PEARL, info.rewardPearl, resultPanel.top + 175f)
+            drawReward(g, Currency.PEARL, info.rewardPearl + firstClearBonus, resultPanel.top + 175f)
             drawReward(g, Currency.CORAL, info.rewardCoral, resultPanel.top + 245f)
+            if (firstClearBonus > 0) {   // 레이드를 처음 클리어했다.
+                uiTextPaint.textAlign = Paint.Align.CENTER
+                uiTextPaint.textSize = 30f
+                uiTextPaint.color = Color.rgb(255, 225, 130)
+                g.text("첫 클리어 보너스 +$firstClearBonus 포함!", resultPanel.centerX(), resultPanel.top + 340f, uiTextPaint, shadow = true)
+                uiTextPaint.color = Color.WHITE
+            }
             if (rescued.isNotEmpty()) {   // 처음 클리어해서 수호자를 구출했다.
                 uiTextPaint.textAlign = Paint.Align.CENTER
                 uiTextPaint.textSize = 40f

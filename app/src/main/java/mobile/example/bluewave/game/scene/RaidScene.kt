@@ -11,7 +11,11 @@ import mobile.example.bluewave.game.core.Assets
 import mobile.example.bluewave.game.core.Gfx
 import mobile.example.bluewave.game.core.Scene
 import mobile.example.bluewave.game.data.PlayerData
+import mobile.example.bluewave.game.data.Raid
+import mobile.example.bluewave.game.component.CurrencyIcon
 import mobile.example.bluewave.game.data.Bosses
+import mobile.example.bluewave.game.data.Currency
+import mobile.example.bluewave.game.data.DailyData
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -40,8 +44,14 @@ class RaidScene(private val onBack: () -> Unit, private val onChallenge: () -> U
     private val dst = RectF()
     private var time = 0f
     private var toastTime = 0f
+    private var toastText = ""
     private val boss = Bosses.dragon
     private val bossImage = Assets.bitmap(boss.move[0])
+
+    private fun showToast(msg: String) {
+        toastText = msg
+        toastTime = 1.6f
+    }
 
     override fun update(dt: Float) {
         time += dt
@@ -68,7 +78,7 @@ class RaidScene(private val onBack: () -> Unit, private val onChallenge: () -> U
         if (toastTime > 0f) {
             val a = min(1f, toastTime / 0.4f)
             Ui.box(g, 800f - 220f, 740f, 800f + 220f, 790f, 25f, Color.argb((230 * a).toInt(), 4, 24, 44))
-            Ui.text(g, "행동력이 부족해요", 800f, 765f, 28f, Color.argb((255 * a).toInt(), 255, 255, 255))
+            Ui.text(g, toastText, 800f, 765f, 28f, Color.argb((255 * a).toInt(), 255, 255, 255))
         }
     }
 
@@ -110,11 +120,13 @@ class RaidScene(private val onBack: () -> Unit, private val onChallenge: () -> U
         Ui.text(g, "수호자를 편성하고 도전하세요", CENTER_X, 552f, 20f, Color.rgb(200, 232, 250))
 
         val press = if (challengeArea.pressed) 0.94f else 1f
+        imgPaint.alpha = if (DailyData.raidTriesLeft() > 0) 255 else 130   // 횟수를 다 쓰면 흐리게
         val cxb = challengeRect.centerX()
         val cyb = challengeRect.centerY()
         dst.set(cxb - challengeRect.width() / 2f * press, cyb - challengeRect.height() / 2f * press,
             cxb + challengeRect.width() / 2f * press, cyb + challengeRect.height() / 2f * press)
         g.bitmap(button, null, dst, imgPaint)
+        imgPaint.alpha = 255
         Ui.text(g, "도전", cxb, cyb - 2f, 38f)
     }
 
@@ -128,20 +140,36 @@ class RaidScene(private val onBack: () -> Unit, private val onChallenge: () -> U
         Ui.text(g, "클리어 보상", cx, PANEL_TOP + 138f, 24f, Color.rgb(255, 232, 170))
         g.glow(cx, PANEL_TOP + 250f, 100f, Color.argb(60, 255, 210, 100))
         Ui.image(g, R.drawable.interface_raid_chest, cx, PANEL_TOP + 250f, 150f)
+        val stage = Raid.stage
+        val firstDone = PlayerData.raidClears() > 0
+        // 보상 칸: 진주 / 산호 / 첫 클리어 보너스 (금색 칸, 받은 뒤에는 흐리게)
+        val rewards = listOf(Currency.PEARL to stage.rewardPearl, Currency.CORAL to stage.rewardCoral, Currency.PEARL to stage.firstClearPearl)
         for ((i, bmp) in slots.withIndex()) {
             val sx = cx + (i - 1) * 64f
             val sy = PANEL_TOP + 380f
             dst.set(sx - 28f, sy - 28f, sx + 28f, sy + 28f)
             g.bitmap(bmp, null, dst, imgPaint)
-            Ui.text(g, "?", sx, sy, 28f, Color.rgb(200, 232, 250))
+            val (cur, amount) = rewards[i]
+            val dim = i == 2 && firstDone
+            CurrencyIcon.draw(g, cur, sx, sy - 7f, 12f)
+            Ui.text(g, if (dim) "완료" else "$amount", sx, sy + 15f, 15f, if (dim) Color.rgb(140, 160, 175) else Color.WHITE)
         }
-        Ui.text(g, "보상 준비 중", cx, PANEL_TOP + 450f, 20f, Color.rgb(200, 232, 250))
+        Ui.text(g, "금색 칸 = 첫 클리어 보너스", cx, PANEL_TOP + 430f, 15f, Color.rgb(200, 232, 250))
+        Ui.text(g, "오늘 도전 ${DailyData.raidTriesLeft()}/${DailyData.RAID_FREE_TRIES}", cx, PANEL_TOP + 460f, 20f, Color.rgb(255, 232, 170))
+        Ui.text(g, "누적 클리어 ${PlayerData.raidClears()}회", cx, PANEL_TOP + 486f, 17f, Color.rgb(200, 232, 250))
     }
 
     override fun onTouch(action: Int, x: Float, y: Float) {
         back.onTouch(action, x, y)
         if (challengeArea.onTouch(action, x, y)) {
-            if (PlayerData.spendStamina(CHALLENGE_STAMINA)) onChallenge() else toastTime = 1.6f
+            when {
+                DailyData.raidTriesLeft() <= 0 -> showToast("오늘 도전 횟수를 모두 썼어요")
+                !PlayerData.spendStamina(CHALLENGE_STAMINA) -> showToast("행동력이 부족해요")
+                else -> {
+                    DailyData.useRaidTry()
+                    onChallenge()
+                }
+            }
         }
     }
 

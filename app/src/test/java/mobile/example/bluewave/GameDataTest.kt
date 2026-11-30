@@ -83,6 +83,14 @@ class GameDataTest {
     }
 
     @Test
+    fun 레이드는_보상과_첫_클리어_보너스와_하루_횟수가_있다() {
+        val r = Raid.stage
+        assertTrue(r.isRaid && r.rewardPearl > 0 && r.rewardCoral > 0 && r.firstClearPearl > 0)
+        assertTrue(DailyData.RAID_FREE_TRIES > 0)
+        assertTrue("일반 스테이지는 레이드가 아니다", Stages.all.none { it.isRaid })
+    }
+
+    @Test
     fun 선행_스테이지를_따라가면_처음_스테이지에_닿는다() {
         for (s in Stages.all) {
             var cur = s

@@ -32,7 +32,8 @@ class StageInfo(
     val requires: String? = null,      // 먼저 클리어해야 하는 스테이지 id (없으면 처음부터 열려 있다)
     val staminaCost: Int = 1,          // 전투를 시작할 때 드는 행동력
     val boss: BossData? = null,        // 레이드 보스 (있으면 적 성 대신 보스를 쓰러뜨리는 전투)
-    val mapScale: Float = 1f           // 맵 길이 배율 (1 또는 2)
+    val mapScale: Float = 1f,          // 맵 길이 배율 (1 또는 2)
+    val firstClearPearl: Int = 0       // 레이드 첫 클리어 보너스 진주
 ) {
     val isRaid: Boolean get() = id == "raid"
     // 팝업 제목. 예: "스테이지 1-1 : 첫 출동"

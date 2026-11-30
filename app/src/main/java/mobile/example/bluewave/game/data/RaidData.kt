@@ -122,7 +122,7 @@ object Bosses {
 }
 
 object Raid {
-    // 레이드 전투. 적 성 없이 보스를 쓰러뜨리면 승리. 맵은 2배 길다. (보상은 임시 값)
+    // 레이드 전투. 적 성 없이 보스를 쓰러뜨리면 승리. 맵은 2배 길다. (진주 300 + 산호 200, 첫 클리어는 진주 500 더. 하루 3회)
     val stage = StageInfo(
         id = "raid",
         subtitle = "오염된 심해룡",
@@ -133,6 +133,7 @@ object Raid {
         rewardPearl = 300,
         rewardCoral = 200,
         boss = Bosses.dragon,
-        mapScale = 2f
+        mapScale = 2f,
+        firstClearPearl = 500
     )
 }
