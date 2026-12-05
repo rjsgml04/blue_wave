@@ -34,7 +34,7 @@ import mobile.example.bluewave.game.data.PlayerData
 // 배경 그림에 제단과 "1회 뽑기 / 5회 뽑기" 버튼이 포함되어 있어서, 버튼은 위치(비율)만 정해 터치를 처리한다.
 // 대기 연출(빛줄기, 소환진, 물방울 빛, 기포, 반짝임)과 뽑기 연출은 모두 코드로 그린다.
 // 뽑기는 진주를 쓴다.
-class GachaScene(private val onBack: () -> Unit) : Scene {
+class GachaScene(private val exit: () -> Unit) : Scene {
 
     private enum class Phase { IDLE, CONFIRM, SUMMON, REVEAL }
 
@@ -80,7 +80,7 @@ class GachaScene(private val onBack: () -> Unit) : Scene {
 
     private val back = ImageButton(
         Assets.bitmap(R.drawable.interface_button_back), MARGIN + BACK_SIZE / 2f, MARGIN + BACK_SIZE / 2f, BACK_SIZE
-    ) { onBack() }
+    ) { exit() }
 
     private val hud = CurrencyHud(listOf(Currency.BOTTLE, Currency.PEARL), WORLD_WIDTH - MARGIN - CurrencyHud.widthFor(2), MARGIN)
     private var toastTime = 0f   // "진주나 편지가 부족합니다" 안내 남은 시간
@@ -667,6 +667,15 @@ class GachaScene(private val onBack: () -> Unit) : Scene {
                 if (revealT < revealDoneAt()) revealT = revealDoneAt() else phase = Phase.IDLE   // 처음엔 건너뛰기, 그다음엔 닫기
             }
         }
+    }
+
+    override fun onBack(): Boolean {
+        when (phase) {
+            Phase.IDLE -> exit()
+            Phase.CONFIRM -> phase = Phase.IDLE
+            Phase.SUMMON, Phase.REVEAL -> {}   // 연출 중에는 무시한다.
+        }
+        return true
     }
 
     private companion object {

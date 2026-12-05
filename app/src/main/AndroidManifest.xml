@@ -16,7 +16,7 @@
         android:theme="@style/Theme.BlueWave">
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|uiMode|screenLayout|smallestScreenSize|density|fontScale|locale|layoutDirection"
             android:exported="true"
             android:label="@string/app_name"
             android:screenOrientation="sensorLandscape"

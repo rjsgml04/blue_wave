@@ -2,6 +2,7 @@ package mobile.example.bluewave.game.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
 import kotlin.math.min
 
 // 재화 종류. PEARL = 뽑기 재화(유료), CORAL = 수호자 강화 재화,
@@ -67,21 +68,40 @@ object PlayerData {
     private var staminaNow = STAMINA_MAX      // 마지막으로 계산한 행동력
     private var staminaBase = 0L              // 다음 한 칸이 차기 시작한 시각(ms). 가득 차 있으면 의미 없다.
 
-    fun init(context: Context) {
-        prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private var wallClock: () -> Long = System::currentTimeMillis
+    private var upTime: () -> Long = SystemClock::elapsedRealtime
+    private var anchorWall = 0L   // 불러온 순간의 기기 시각
+    private var anchorUp = 0L     // 불러온 순간의 부팅 후 경과 시간
+
+    fun init(context: Context) = init(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE))
+
+    // 테스트에서는 저장소와 시계를 바꿔 넣는다.
+    internal fun init(
+        store: SharedPreferences,
+        wall: () -> Long = System::currentTimeMillis,
+        up: () -> Long = SystemClock::elapsedRealtime
+    ) {
+        prefs = store
+        wallClock = wall
+        upTime = up
+        anchorWall = wall()
+        anchorUp = up()
         for (c in Currency.entries) {
-            amounts[c.ordinal] = prefs.getInt(c.name, when (c) { Currency.PEARL -> START_PEARL; Currency.CORAL -> START_CORAL; else -> 0 })
+            amounts[c.ordinal] = prefs.getInt(c.name, when (c) { Currency.PEARL -> START_PEARL; Currency.CORAL -> START_CORAL; else -> 0 }).coerceAtLeast(0)
         }
         staminaNow = prefs.getInt("stamina", STAMINA_MAX).coerceIn(0, STAMINA_MAX)
-        staminaBase = prefs.getLong("stamina_time", System.currentTimeMillis())
+        staminaBase = prefs.getLong("stamina_time", wallClock())
         refreshStamina()
     }
+
+    // 행동력 계산에 쓰는 시각. 실행 중에 기기 시계를 앞으로 돌려도 실제로 흐른 시간까지만 인정한다.
+    private fun now(): Long = min(wallClock(), anchorWall + (upTime() - anchorUp))
 
     // ───────── 행동력 ─────────
 
     // 흐른 시간만큼 행동력을 채운다.
     private fun refreshStamina() {
-        val now = System.currentTimeMillis()
+        val now = now()
         val before = staminaNow
         val period = STAMINA_SECONDS * 1000L
         if (staminaNow >= STAMINA_MAX) {
@@ -111,7 +131,7 @@ object PlayerData {
     fun staminaSecondsLeft(): Float {
         refreshStamina()
         if (staminaNow >= STAMINA_MAX) return 0f
-        val left = STAMINA_SECONDS * 1000L - (System.currentTimeMillis() - staminaBase)
+        val left = STAMINA_SECONDS * 1000L - (now() - staminaBase)
         return (left / 1000f).coerceIn(0f, STAMINA_SECONDS.toFloat())
     }
 
@@ -119,7 +139,7 @@ object PlayerData {
     fun spendStamina(n: Int): Boolean {
         refreshStamina()
         if (staminaNow < n) return false
-        if (staminaNow >= STAMINA_MAX) staminaBase = System.currentTimeMillis()
+        if (staminaNow >= STAMINA_MAX) staminaBase = now()
         staminaNow -= n
         saveStamina()
         return true
@@ -128,17 +148,28 @@ object PlayerData {
     fun amount(c: Currency): Int = amounts[c.ordinal]
 
     fun add(c: Currency, n: Int) {
-        amounts[c.ordinal] += n
-        prefs.edit().putInt(c.name, amounts[c.ordinal]).apply()
+        val e = prefs.edit()
+        put(e, c, amounts[c.ordinal] + n)
+        e.apply()
+    }
+
+    // 재화 값을 바꾸고 editor에 담는다. (apply는 부른 쪽에서 한 번에)
+    private fun put(e: SharedPreferences.Editor, c: Currency, value: Int) {
+        amounts[c.ordinal] = value
+        e.putInt(c.name, value)
     }
 
     // 정화 조각을 받는다. 10개가 모일 때마다 유리병 편지 1장으로 바뀐다.
-    fun addShards(n: Int) {
-        val total = amounts[Currency.SHARD.ordinal] + n
-        amounts[Currency.SHARD.ordinal] = total % SHARDS_PER_BOTTLE
-        amounts[Currency.BOTTLE.ordinal] += total / SHARDS_PER_BOTTLE
-        prefs.edit().putInt(Currency.SHARD.name, amounts[Currency.SHARD.ordinal])
-            .putInt(Currency.BOTTLE.name, amounts[Currency.BOTTLE.ordinal]).apply()
+    fun addShards(n: Int) = receive(shards = n)
+
+    // 보상을 한 번에 저장한다.
+    fun receive(shards: Int = 0, pearl: Int = 0, bottle: Int = 0) {
+        val e = prefs.edit()
+        val total = amounts[Currency.SHARD.ordinal] + shards
+        put(e, Currency.SHARD, total % SHARDS_PER_BOTTLE)
+        put(e, Currency.BOTTLE, amounts[Currency.BOTTLE.ordinal] + total / SHARDS_PER_BOTTLE + bottle)
+        put(e, Currency.PEARL, amounts[Currency.PEARL.ordinal] + pearl)
+        e.apply()
     }
 
     // 뽑기 값: 유리병 편지가 뽑는 횟수만큼 있으면 편지로, 아니면 진주로 낸다.
@@ -152,8 +183,7 @@ object PlayerData {
     // 모자라면 아무것도 하지 않고 false
     fun spend(c: Currency, n: Int): Boolean {
         if (amounts[c.ordinal] < n) return false
-        amounts[c.ordinal] -= n
-        prefs.edit().putInt(c.name, amounts[c.ordinal]).apply()
+        add(c, -n)
         return true
     }
 
@@ -161,16 +191,17 @@ object PlayerData {
 
     fun isCleared(stageId: String): Boolean = prefs.getBoolean("cleared_$stageId", false)
 
-    fun markCleared(stageId: String) {
-        prefs.edit().putBoolean("cleared_$stageId", true).apply()
+    // 승리 기록과 보상을 한 번에 저장한다. (레이드는 클리어 횟수를 센다.)
+    fun completeStage(stageId: String, isRaid: Boolean, pearl: Int, coral: Int) {
+        val e = prefs.edit()
+        if (isRaid) e.putInt("raid_clears", raidClears() + 1) else e.putBoolean("cleared_$stageId", true)
+        put(e, Currency.PEARL, amounts[Currency.PEARL.ordinal] + pearl)
+        put(e, Currency.CORAL, amounts[Currency.CORAL.ordinal] + coral)
+        e.apply()
     }
 
     // 레이드 클리어 누적 횟수 (0이면 첫 클리어 보너스를 받는다.)
     fun raidClears(): Int = prefs.getInt("raid_clears", 0)
-
-    fun addRaidClear() {
-        prefs.edit().putInt("raid_clears", raidClears() + 1).apply()
-    }
 
     // ───────── 수호자 보유 (뽑기로만 얻는다) ─────────
 
@@ -199,16 +230,21 @@ object PlayerData {
 
     // ───────── 수호자 레벨 ─────────
 
-    fun levelOf(id: String): Int = prefs.getInt("level_$id", 1)
+    fun levelOf(id: String): Int = prefs.getInt("level_$id", 1).coerceIn(1, MAX_LEVEL)
 
     // 다음 레벨로 올리는 데 드는 산호
     fun upgradeCost(level: Int): Int = 30 * level
 
     // 산호를 쓰고 레벨을 올린다. 최대 레벨이거나 산호가 모자라면 false
-    fun upgrade(id: String): Boolean {
-        val level = levelOf(id)
-        if (level >= MAX_LEVEL || !spend(Currency.CORAL, upgradeCost(level))) return false
-        prefs.edit().putInt("level_$id", level + 1).apply()
+    fun upgrade(id: String): Boolean = buyLevel("level_$id", levelOf(id))
+
+    // 산호 차감과 레벨 상승을 한 번에 저장한다.
+    private fun buyLevel(key: String, level: Int): Boolean {
+        val cost = upgradeCost(level)
+        if (level >= MAX_LEVEL || amounts[Currency.CORAL.ordinal] < cost) return false
+        val e = prefs.edit().putInt(key, level + 1)
+        put(e, Currency.CORAL, amounts[Currency.CORAL.ordinal] - cost)
+        e.apply()
         return true
     }
 
@@ -217,15 +253,10 @@ object PlayerData {
 
     // ───────── 기지 레벨 ─────────
 
-    fun levelOf(u: BaseUpgrade): Int = prefs.getInt("base_${u.key}", 1)
+    fun levelOf(u: BaseUpgrade): Int = prefs.getInt("base_${u.key}", 1).coerceIn(1, MAX_LEVEL)
 
     // 산호를 쓰고 기지 레벨을 올린다. 최대 레벨이거나 산호가 모자라면 false
-    fun upgrade(u: BaseUpgrade): Boolean {
-        val level = levelOf(u)
-        if (level >= MAX_LEVEL || !spend(Currency.CORAL, upgradeCost(level))) return false
-        prefs.edit().putInt("base_${u.key}", level + 1).apply()
-        return true
-    }
+    fun upgrade(u: BaseUpgrade): Boolean = buyLevel("base_${u.key}", levelOf(u))
 
     fun shellPerSecond(): Float = BaseUpgrade.SHELL_RATE.valueAt(levelOf(BaseUpgrade.SHELL_RATE)).toFloat()
 

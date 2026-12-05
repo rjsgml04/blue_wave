@@ -18,11 +18,7 @@ enum class Trash(val label: String) {
 
 // 보상 한 건. 정화 조각이 기본이고 진주와 유리병 편지도 줄 수 있다.
 data class Reward(val shards: Int = 0, val pearl: Int = 0, val bottle: Int = 0) {
-    fun give() {
-        if (shards > 0) PlayerData.addShards(shards)
-        if (pearl > 0) PlayerData.add(Currency.PEARL, pearl)
-        if (bottle > 0) PlayerData.add(Currency.BOTTLE, bottle)
-    }
+    fun give() = PlayerData.receive(shards, pearl, bottle)
 }
 
 // ───────── 오늘의 수배서 ─────────
@@ -70,14 +66,33 @@ object DailyData {
     const val RAID_FREE_TRIES = 3   // 레이드 하루 도전 횟수
     const val BOUNTY_BONUS = 10   // 3장을 모두 끝낸 보너스 (정화 조각)
 
-    fun init(context: Context) {
-        prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private var deviceDate: () -> String = ::systemDate
+    private var deviceHour: () -> Int = ::systemHour
+
+    private fun systemDate(): String = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+    private fun systemHour(): Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+
+    fun init(context: Context) = init(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE))
+
+    // 테스트에서는 저장소와 날짜/시각을 바꿔 넣는다.
+    internal fun init(store: SharedPreferences, date: () -> String = ::systemDate, hour: () -> Int = ::systemHour) {
+        prefs = store
+        deviceDate = date
+        deviceHour = hour
     }
 
     // 시험용 값 (adb로 prefs에 넣어 둔다.) 없으면 기본값
     fun debugFloat(key: String, default: Float): Float = prefs.getFloat(key, default)
 
-    fun today(): String = prefs.getString("debug_date", null) ?: SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+    // 오늘 날짜. 지금까지 본 가장 늦은 날짜보다 앞으로는 돌아가지 않는다. (시계를 되돌려 다시 받지 못하게)
+    fun today(): String {
+        prefs.getString("debug_date", null)?.takeIf { it.toIntOrNull() != null }?.let { return it }
+        val now = deviceDate()
+        val latest = prefs.getString("latest_date", "") ?: ""
+        if (now <= latest) return latest
+        prefs.edit().putString("latest_date", now).apply()
+        return now
+    }
 
     // ───────── 바다 일지 ─────────
 
@@ -98,8 +113,9 @@ object DailyData {
         if (journalClaimedToday()) return null
         val day = journalDay()
         val reward = JOURNAL[day]
-        reward.give()
+        // 받은 기록을 먼저 남긴다. (중간에 꺼져도 두 번 받지 않게)
         prefs.edit().putInt("journal_day", (day + 1) % JOURNAL.size).putString("journal_last", today()).apply()
+        reward.give()
         return reward
     }
 
@@ -149,8 +165,8 @@ object DailyData {
     fun claimBounty(slot: Int): Boolean {
         val b = bounties().getOrNull(slot) ?: return false
         if (!b.claimable) return false
-        PlayerData.addShards(b.reward)
         prefs.edit().putBoolean("bounty_claim_$slot", true).apply()
+        PlayerData.addShards(b.reward)
         return true
     }
 
@@ -160,8 +176,8 @@ object DailyData {
 
     fun claimBountyBonus(): Boolean {
         if (!bountyBonusReady()) return false
-        PlayerData.addShards(BOUNTY_BONUS)
         prefs.edit().putBoolean("bounty_bonus", true).apply()
+        PlayerData.addShards(BOUNTY_BONUS)
         return true
     }
 
@@ -190,17 +206,17 @@ object DailyData {
 
     fun sortBest(): Int = prefs.getInt("sort_best", 0)
 
-    fun finishSort(score: Int) {
-        if (score > sortBest()) prefs.edit().putInt("sort_best", score).apply()
+    // 최고 점수와 모은 재료를 한 번에 저장한다.
+    fun finishSort(score: Int, gained: Map<Trash, Int> = emptyMap()) {
+        val e = prefs.edit()
+        if (score > sortBest()) e.putInt("sort_best", score)
+        for ((t, n) in gained) if (n > 0) e.putInt("mat_${t.name}", material(t) + n)
+        e.apply()
         reportSortScore(score)
     }
 
     // 모은 재료
     fun material(t: Trash): Int = prefs.getInt("mat_${t.name}", 0)
-
-    fun addMaterial(t: Trash, n: Int) {
-        prefs.edit().putInt("mat_${t.name}", material(t) + n).apply()
-    }
 
     // ───────── 떠돌이 문어 상인 ─────────
 
@@ -222,14 +238,15 @@ object DailyData {
             1 -> return Merchant.NORMAL
             2 -> return Merchant.PIRATE
         }
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val hour = deviceHour()
         return Merchant.entries.firstOrNull { hour >= it.startHour && hour < it.endHour }
     }
 
     fun exchangedToday(t: Trade): Int = prefs.getInt("oct_${today()}_${t.id}", 0)
 
+    // 그 상인이 지금 와 있고, 한도와 재료가 남아 있어야 한다.
     fun canExchange(t: Trade): Boolean =
-        exchangedToday(t) < t.limit && t.cost.all { (k, v) -> material(k) >= v }
+        t.merchant == merchantNow() && exchangedToday(t) < t.limit && t.cost.all { (k, v) -> material(k) >= v }
 
     fun exchange(t: Trade): Boolean {
         if (!canExchange(t)) return false

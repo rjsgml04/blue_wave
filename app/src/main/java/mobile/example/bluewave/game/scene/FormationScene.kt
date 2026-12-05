@@ -24,12 +24,12 @@ import kotlin.math.sin
 
 // 전투 편성 화면. 위쪽 5칸 = 전투 소환 칸, 아래 목록 = 수호자 카드, 오른쪽 = 선택한 수호자 정보.
 // 카드를 눌러 선택하고 "편성/해제" 버튼이나 빈 슬롯으로 배치한다. 바꿀 때마다 저장한다.
-class FormationScene(private val onBack: () -> Unit) : Scene {
+class FormationScene(private val exit: () -> Unit) : Scene {
 
     // 카드 그림 안쪽(초상화)과 아래 이름 띠의 위치 (그림 크기 대비 0~1)
     private class CardStyle(val bmp: Bitmap, val l: Float, val t: Float, val r: Float, val b: Float, val stripT: Float, val stripB: Float)
 
-    private val back = Ui.backButton(onBack)
+    private val back = Ui.backButton(exit)
     private val imgPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -280,6 +280,11 @@ class FormationScene(private val onBack: () -> Unit) : Scene {
     }
 
     // ───────── 터치 ─────────
+
+    override fun onBack(): Boolean {
+        exit()
+        return true
+    }
 
     override fun onTouch(action: Int, x: Float, y: Float) {
         back.onTouch(action, x, y)

@@ -28,7 +28,7 @@ import mobile.example.bluewave.game.data.Trash
 // 쓰레기 분류 게임.
 // 맞히면 점수 + 콤보 보너스, 틀리면 감점과 콤보 끊김. 놓쳐도 콤보가 끊긴다.
 // 끝나면 점수와 정확도에 따라 정화 조각을 받고, 맞게 넣은 쓰레기는 재료로 쌓여 문어 상인에게 가져갈 수 있다.
-class SortGameScene(private val onBack: () -> Unit) : Scene {
+class SortGameScene(private val exit: () -> Unit) : Scene {
 
     private enum class Phase { READY, COUNT, PLAY, RESULT }
 
@@ -41,11 +41,14 @@ class SortGameScene(private val onBack: () -> Unit) : Scene {
     private class Spark(var x: Float, var y: Float, val vx: Float, val vy: Float, val size: Float, val color: Int) { var age = 0f }
     private class Pop(val text: String, val x: Float, var y: Float, val color: Int) { var age = 0f }
 
-    private val back = Ui.backButton(onBack)
+    private val back = Ui.backButton(exit)
     private val speedMul = DailyData.debugFloat("debug_sort_speed", 1f)   // 시험용: 쓰레기가 흐르는 속도 배율
     private val rnd = Random(System.nanoTime())
 
     private var phase = Phase.READY
+    private var paused = false
+    private val playing get() = phase == Phase.COUNT || phase == Phase.PLAY
+    private val resumeArea = PressArea { _, _ -> paused }
     private var phaseT = 0f
     private var time = 0f
     private var left = GAME_SECONDS
@@ -105,8 +108,7 @@ class SortGameScene(private val onBack: () -> Unit) : Scene {
         if (correct > 0) shards = max(1, shards)
         rewardShards = min(15, shards)
         newBest = score > DailyData.sortBest()
-        DailyData.finishSort(score)
-        for ((i, n) in gained.withIndex()) if (n > 0) DailyData.addMaterial(trashOf(i), n)
+        DailyData.finishSort(score, gained.withIndex().associate { (i, n) -> trashOf(i) to n })
         Reward(shards = rewardShards).give()
     }
 
@@ -124,6 +126,7 @@ class SortGameScene(private val onBack: () -> Unit) : Scene {
     }
 
     override fun update(dt: Float) {
+        if (paused) return
         time += dt
         phaseT += dt
         for (i in 0 until 4) {
@@ -248,7 +251,40 @@ class SortGameScene(private val onBack: () -> Unit) : Scene {
             Phase.RESULT -> drawResult(g)
             else -> {}
         }
-        if (phase != Phase.PLAY && phase != Phase.COUNT) back.draw(g)
+        if (!playing) back.draw(g)
+        if (paused) drawPaused(g)
+    }
+
+    private fun drawPaused(g: Gfx) {
+        Ui.box(g, 0f, 0f, WORLD_WIDTH, WORLD_HEIGHT, 0f, Color.argb(180, 0, 10, 24))
+        Ui.text(g, "일시정지", WORLD_WIDTH / 2f, WORLD_HEIGHT / 2f - 40f, 70f, Color.rgb(255, 225, 130))
+        Ui.text(g, "화면을 터치하면 계속해요", WORLD_WIDTH / 2f, WORLD_HEIGHT / 2f + 50f, 34f)
+    }
+
+    // 끌던 쓰레기를 판정 없이 놓는다.
+    private fun release() {
+        held?.let {
+            it.grabbed = false
+            it.baseY = it.y.coerceIn(150f, 520f)
+        }
+        held = null
+    }
+
+    private fun pauseGame() {
+        if (!playing) return
+        release()
+        paused = true
+    }
+
+    override fun onAppPause() = pauseGame()
+
+    override fun onBack(): Boolean {
+        when {
+            paused -> paused = false
+            playing -> pauseGame()
+            else -> exit()
+        }
+        return true
     }
 
     private fun drawBubbles(g: Gfx) {
@@ -365,10 +401,14 @@ class SortGameScene(private val onBack: () -> Unit) : Scene {
     // ───────── 터치 ─────────
 
     override fun onTouch(action: Int, x: Float, y: Float) {
-        if (phase != Phase.PLAY && phase != Phase.COUNT) back.onTouch(action, x, y)
+        if (paused) {
+            if (resumeArea.onTouch(action, x, y)) paused = false
+            return
+        }
+        if (!playing) back.onTouch(action, x, y)
         if (startArea.onTouch(action, x, y)) startCount()
         if (againArea.onTouch(action, x, y)) startCount()
-        if (exitArea.onTouch(action, x, y)) onBack()
+        if (exitArea.onTouch(action, x, y)) exit()
         if (phase != Phase.PLAY) return
 
         when (action) {
@@ -390,6 +430,7 @@ class SortGameScene(private val onBack: () -> Unit) : Scene {
                 held = null
                 drop(it)
             }
+            MotionEvent.ACTION_CANCEL -> release()
         }
     }
 

@@ -56,6 +56,7 @@ class GameView @JvmOverloads constructor(
 
     private companion object {
         const val FADE_SECONDS = 0.35f   // 어두워지는 시간, 밝아지는 시간 각각
+        const val OUTSIDE = -10000f      // 취소된 터치에 넘기는 화면 밖 좌표
         const val WHEEL_STEP = 1.12f     // 휠 한 칸당 확대 배율 (아래로 굴리면 반대로 줄어든다)
     }
 
@@ -89,7 +90,19 @@ class GameView @JvmOverloads constructor(
     // MainActivity의 onResume / onPause에서 호출한다.
     fun resume() = onResume()
 
-    fun pause() = onPause()
+    fun pause() {
+        queueEvent {   // 게임 루프가 멈추기 전에 하던 터치를 취소하고 장면에 알린다.
+            touches.clear()
+            scene?.onTouch(MotionEvent.ACTION_CANCEL, OUTSIDE, OUTSIDE)
+            scene?.onAppPause()
+        }
+        onPause()
+    }
+
+    // 뒤로가기를 GL 스레드의 장면에 전한다. 장면이 처리하지 않으면 unhandled를 부른다.
+    fun back(unhandled: () -> Unit) = queueEvent {
+        if (fadeDir == 0 && scene?.onBack() == false) unhandled()
+    }
 
     private var pinching = false       // 두 손가락이 닿아 있는 동안 true. 모든 손가락을 뗄 때까지 한 손가락 터치는 막는다.
     private var lastPinchDistance = 0f
@@ -100,8 +113,8 @@ class GameView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_POINTER_DOWN -> if (event.pointerCount == 2) {
-                // 하던 한 손가락 터치는 화면 밖에서 뗀 것으로 처리해 눌린 버튼이나 끌기를 끝낸다.
-                touches.add(TouchEvent(MotionEvent.ACTION_UP, -10000f, -10000f))
+                // 하던 한 손가락 터치는 취소해 눌린 버튼이나 끌기를 끝낸다.
+                touches.add(TouchEvent(MotionEvent.ACTION_CANCEL, OUTSIDE, OUTSIDE))
                 pinching = true
                 lastPinchDistance = pinchDistance(event)
             }
@@ -123,7 +136,10 @@ class GameView @JvmOverloads constructor(
                 addTouch(event)
             }
             MotionEvent.ACTION_UP -> if (pinching) pinching = false else addTouch(event)
-            MotionEvent.ACTION_CANCEL -> pinching = false
+            MotionEvent.ACTION_CANCEL -> {
+                pinching = false
+                touches.add(TouchEvent(MotionEvent.ACTION_CANCEL, OUTSIDE, OUTSIDE))
+            }
         }
         return true
     }

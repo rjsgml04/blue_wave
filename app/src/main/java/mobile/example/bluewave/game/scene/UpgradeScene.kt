@@ -32,7 +32,7 @@ import mobile.example.bluewave.game.component.PressArea
 // - 성 공격 탭: 성 공격 종류(CastleAttack: 파도/번개 ...)가 카드로 나온다.
 // 카드를 누르면 오른쪽 패널에 내용이 나오고, "강화하기"를 누르면 산호를 쓰고 레벨이 오른다.
 // 수호자 레벨은 소환되는 유닛의 체력/공격에, 기지 레벨은 다음 전투에 반영된다.
-class UpgradeScene(private val onBack: () -> Unit) : Scene {
+class UpgradeScene(private val exit: () -> Unit) : Scene {
 
     private val bg = Assets.bitmap(R.drawable.background_upgrade)
     private val bgPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -103,7 +103,7 @@ class UpgradeScene(private val onBack: () -> Unit) : Scene {
 
     private val back = ImageButton(
         Assets.bitmap(R.drawable.interface_button_back), MARGIN + BACK_SIZE / 2f, MARGIN + BACK_SIZE / 2f, BACK_SIZE
-    ) { onBack() }
+    ) { exit() }
 
     private val hud = CurrencyHud(listOf(Currency.CORAL), WORLD_WIDTH - MARGIN - CurrencyHud.widthFor(1), MARGIN)
     private var toastText = ""
@@ -476,6 +476,11 @@ class UpgradeScene(private val onBack: () -> Unit) : Scene {
         tabGlow.alpha = (150 + 100 * pulse).toInt()
         val r = tabRects[selected]
         g.roundRect(r.left - 3f, r.top - 3f, r.right + 3f, r.bottom + 3f, 22f, tabGlow)
+    }
+
+    override fun onBack(): Boolean {
+        exit()
+        return true
     }
 
     override fun onTouch(action: Int, x: Float, y: Float) {

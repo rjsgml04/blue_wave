@@ -23,9 +23,9 @@ import mobile.example.bluewave.game.data.Reward
 
 // 바다 일지(출석). 7일 주기로 조개가 일곱 개 있고, 매일 하나를 열어 정화 조각을 받는다.
 // 하루 결석해도 주기를 초기화하지 않고 이어서 진행한다.
-class JournalScene(private val onBack: () -> Unit) : Scene {
+class JournalScene(private val exit: () -> Unit) : Scene {
 
-    private val back = Ui.backButton(onBack)
+    private val back = Ui.backButton(exit)
     private val hud = CurrencyHud(listOf(Currency.BOTTLE, Currency.SHARD), WORLD_WIDTH - 36f - CurrencyHud.widthFor(2), 36f)
 
     private val cellRects = List(7) { i -> RectF(CELL_LEFT + i * (CELL_W + CELL_GAP), CELL_TOP, CELL_LEFT + i * (CELL_W + CELL_GAP) + CELL_W, CELL_TOP + CELL_H) }
@@ -178,6 +178,11 @@ class JournalScene(private val onBack: () -> Unit) : Scene {
             CurrencyIcon.draw(g, Currency.PEARL, x - 20f, cy, 22f)
             Ui.text(g, "+${reward.pearl}", x + 10f, cy, 38f, Color.argb((255 * a).toInt(), 255, 255, 255), Paint.Align.LEFT)
         }
+    }
+
+    override fun onBack(): Boolean {
+        exit()
+        return true
     }
 
     override fun onTouch(action: Int, x: Float, y: Float) {

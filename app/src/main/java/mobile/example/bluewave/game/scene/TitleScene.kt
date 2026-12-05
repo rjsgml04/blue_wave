@@ -187,6 +187,7 @@ class TitleScene(private val onStart: () -> Unit) : Scene {
                 if (pressed && hitButton(x, y)) onStart()
                 pressed = false
             }
+            MotionEvent.ACTION_CANCEL -> pressed = false
         }
     }
 }

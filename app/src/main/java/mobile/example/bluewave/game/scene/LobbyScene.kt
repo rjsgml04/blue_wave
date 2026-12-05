@@ -445,6 +445,7 @@ class LobbyScene(
                 touchX = x
                 touchY = y
             }
+            MotionEvent.ACTION_CANCEL -> grabbed = false
             MotionEvent.ACTION_UP -> {
                 if (grabbed) {
                     grabbed = false

@@ -17,6 +17,7 @@ import mobile.example.bluewave.game.core.Assets
 import mobile.example.bluewave.game.core.Scene
 import mobile.example.bluewave.game.core.WORLD_HEIGHT
 import mobile.example.bluewave.game.core.WORLD_WIDTH
+import mobile.example.bluewave.game.data.BattleOutcome
 import mobile.example.bluewave.game.data.CastleAttack
 import mobile.example.bluewave.game.data.CharacterData
 import mobile.example.bluewave.game.data.Characters
@@ -58,7 +59,7 @@ import kotlin.math.min
 //   구간1 = 0~50% / 구간2 = 50~45% 반전 / 구간3 = 45~100%
 class BattleScene(
     private val info: StageInfo,
-    private val onBack: () -> Unit
+    private val exit: () -> Unit
 ) : Scene {
 
     private val background = Assets.bitmap(info.battleBackground)
@@ -219,7 +220,7 @@ class BattleScene(
     // 소환 칸 (null = 빈 칸). 편성 화면에서 정한 수호자
     private val slotUnits = PlayerData.formation().let { f -> Array(SLOT_COLS * SLOT_ROWS) { i -> f.ids.getOrNull(i)?.let { Characters.byId(it) } } }
     private val slotAreas = List(SLOT_COLS * SLOT_ROWS) { i ->
-        PressArea { x, y -> !paused && result == null && slotUnits[i] != null && slotRect(i).contains(x, y) }
+        PressArea { x, y -> !locked && slotUnits[i] != null && slotRect(i).contains(x, y) }
     }
     private val slotCooldown = FloatArray(SLOT_COLS * SLOT_ROWS)   // 칸별 남은 소환 쿨타임(초)
     private val slotFlash = FloatArray(SLOT_COLS * SLOT_ROWS)      // 쿨타임이 끝난 뒤 반짝이는 남은 시간
@@ -239,12 +240,12 @@ class BattleScene(
     private val castleBtnCx = WORLD_WIDTH - MARGIN - CASTLE_BTN_R
     private val castleBtnCy = WORLD_HEIGHT - MARGIN - CASTLE_BTN_R
     private val castleBtnArea = PressArea { x, y ->
-        !paused && result == null && hypot(x - castleBtnCx, y - castleBtnCy) <= CASTLE_BTN_R * 1.1f
+        !locked && hypot(x - castleBtnCx, y - castleBtnCy) <= CASTLE_BTN_R * 1.1f
     }
 
     // 조개 레벨업 버튼 (왼쪽 아래)
     private val shellUpRect = RectF(MARGIN, WORLD_HEIGHT - MARGIN - SHELL_UP_H, MARGIN + SHELL_UP_W, WORLD_HEIGHT - MARGIN)
-    private val shellUpArea = PressArea { x, y -> !paused && result == null && shellUpRect.contains(x, y) }
+    private val shellUpArea = PressArea { x, y -> !locked && shellUpRect.contains(x, y) }
     private var shellUpFlash = 0f
 
     private fun slotRect(i: Int): RectF {
@@ -257,9 +258,12 @@ class BattleScene(
     private val pauseCx = MARGIN + PAUSE_SIZE / 2f
     private val pauseCy = MARGIN + PAUSE_SIZE / 2f
     private val pauseButton = PressArea { x, y ->
-        !paused && result == null && hypot(x - pauseCx, y - pauseCy) <= PAUSE_SIZE * 0.6f
+        !locked && hypot(x - pauseCx, y - pauseCy) <= PAUSE_SIZE * 0.6f
     }
     private var paused = false
+    private var confirmExit = false      // 일시정지에서 나가기를 눌러 한 번 더 묻는 중
+    private var bossDefeated = false     // 보스를 쓰러뜨려 승리가 확정됐다. (쓰러지는 동작이 끝나면 결과 팝업)
+    private val locked get() = paused || bossDefeated || result != null   // 전투 조작을 받지 않는 상태
 
     // 결과 팝업 (결과가 나면 전투 정지)
     private enum class Result { WIN, LOSE }
@@ -284,8 +288,12 @@ class BattleScene(
     private val pauseExit = RectF(
         pausePanel.centerX() - 170f, pausePanel.bottom - 120f, pausePanel.centerX() + 170f, pausePanel.bottom - 40f
     )
-    private val closeArea = PressArea { x, y -> paused && pauseClose.contains(x, y) }
-    private val exitArea = PressArea { x, y -> paused && pauseExit.contains(x, y) }
+    private val closeArea = PressArea { x, y -> paused && !confirmExit && pauseClose.contains(x, y) }
+    private val exitArea = PressArea { x, y -> paused && !confirmExit && pauseExit.contains(x, y) }
+    private val stayRect = RectF(pausePanel.centerX() - 250f, pauseExit.top, pausePanel.centerX() - 20f, pauseExit.bottom)
+    private val leaveRect = RectF(pausePanel.centerX() + 20f, pauseExit.top, pausePanel.centerX() + 250f, pauseExit.bottom)
+    private val stayArea = PressArea { x, y -> confirmExit && stayRect.contains(x, y) }
+    private val leaveArea = PressArea { x, y -> confirmExit && leaveRect.contains(x, y) }
 
     // 조개: 초당 shellRate씩 shellCapacity까지 충전
     private var shells = 0f
@@ -535,12 +543,12 @@ class BattleScene(
         bubbleFx.update(dt)
     }
 
-    // x에서 가장 가까운 살아 있는 적
+    // x에서 가장 가까운 살아 있는 적. 물방울은 앞으로만 가므로 이미 지나친 적은 빼고 고른다.
     private fun nearestEnemyTo(x: Float): BattleUnit? {
         var best: BattleUnit? = null
         var bestDist = Float.MAX_VALUE
         for (o in units) {
-            if (o.team != Team.ENEMY || o.hp <= 0) continue
+            if (o.team != Team.ENEMY || o.hp <= 0 || o.x + o.halfWidth + BUBBLE_HIT_RANGE < x) continue
             val d = abs(o.x - x)
             if (d < bestDist) { best = o; bestDist = d }
         }
@@ -603,7 +611,7 @@ class BattleScene(
     }
 
     private fun updateUnits(dt: Float) {
-        for ((i, s) in info.spawns.withIndex()) {
+        if (!bossDefeated) for ((i, s) in info.spawns.withIndex()) {
             spawnTimers[i] -= dt
             if (spawnTimers[i] <= 0f) {
                 spawnEnemy(s)
@@ -624,6 +632,26 @@ class BattleScene(
             updateUnit(u, dt)
             updateLook(u, dt)
         }
+        knightFx.update(dt * SpearKnightMotion.DEMO_SPEED)
+        updateBubbles(dt)
+        oilFx.update(dt)
+        mortarFx.update(dt)
+        updateBreaths(dt)
+        shake = 0f
+        flash = 0f
+        for (u in units) u.motion?.let {
+            shake = max(shake, it.shake)
+            flash = max(flash, it.flash)
+        }
+        if (bossShake > 0f) {
+            shake = max(shake, BOSS_SHAKE * bossShake / BOSS_SHAKE_SECONDS)
+            bossShake -= dt
+        }
+        removeDead(dt)   // 이번 프레임의 모든 피해가 끝난 뒤에 정리한다.
+        checkResult()
+    }
+
+    private fun removeDead(dt: Float) {
         for (u in units) {   // 쓰러진 적은 조개를 남긴다. (총량까지만 쌓인다)
             if (u.hp <= 0 && u.team == Team.ENEMY && !u.structure) {
                 shells = min(shellCapacity.toFloat(), shells + u.shellReward)
@@ -641,23 +669,6 @@ class BattleScene(
         units.removeAll { it.hp <= 0 && !it.structure }   // 체력이 다한 유닛은 사라진다. (요새는 남는다.)
         for (c in corpses) c.deathTime += dt
         corpses.removeAll { it.deathTime >= DEATH_TOTAL + DEATH_FADE }
-
-        knightFx.update(dt * SpearKnightMotion.DEMO_SPEED)
-        updateBubbles(dt)
-        oilFx.update(dt)
-        mortarFx.update(dt)
-        updateBreaths(dt)
-        shake = 0f
-        flash = 0f
-        for (u in units) u.motion?.let {
-            shake = max(shake, it.shake)
-            flash = max(flash, it.flash)
-        }
-        if (bossShake > 0f) {
-            shake = max(shake, BOSS_SHAKE * bossShake / BOSS_SHAKE_SECONDS)
-            bossShake -= dt
-        }
-        checkResult()
     }
 
     // ── 레이드 보스 ──
@@ -795,21 +806,38 @@ class BattleScene(
     }
 
     // 성이 무너지면 종료. 보상은 한 번만.
+    // 보스전은 보스 체력이 다한 순간 승리를 확정하고, 쓰러지는 동작을 다 보여 준 뒤에 결과를 띄운다.
     private fun checkResult() {
-        // 레이드는 보스가 쓰러지는 동작을 다 보여 준 뒤에 승리
-        if (enemyCastleUnit.hp <= 0 && (boss == null || !corpses.contains(enemyCastleUnit))) {
-            result = Result.WIN
-            if (info.isRaid) PlayerData.addRaidClear() else PlayerData.markCleared(info.id)
-            DailyData.addKills(enemyKills)
-            DailyData.addClear()
-            PlayerData.add(Currency.PEARL, info.rewardPearl + firstClearBonus)
-            PlayerData.add(Currency.CORAL, info.rewardCoral)
-            buildGraph()
-        } else if (allyCastle.hp <= 0) {
-            result = Result.LOSE
-            DailyData.addKills(enemyKills)
-            buildGraph()
+        if (!bossDefeated) {
+            when (BattleOutcome.judge(allyCastle.hp, enemyCastleUnit.hp)) {
+                BattleOutcome.WIN -> {
+                    grantWin()
+                    if (boss != null) {
+                        bossDefeated = true
+                        dragging = false
+                    } else {
+                        finish(Result.WIN)
+                    }
+                }
+                BattleOutcome.LOSE -> {
+                    DailyData.addKills(enemyKills)
+                    finish(Result.LOSE)
+                }
+                BattleOutcome.ONGOING -> {}
+            }
         }
+        if (bossDefeated && !corpses.contains(enemyCastleUnit)) finish(Result.WIN)
+    }
+
+    private fun grantWin() {
+        PlayerData.completeStage(info.id, info.isRaid, info.rewardPearl + firstClearBonus, info.rewardCoral)
+        DailyData.addKills(enemyKills)
+        DailyData.addClear()
+    }
+
+    private fun finish(r: Result) {
+        result = r
+        buildGraph()
     }
 
     // 기여도 그래프 (패배 시 힌트 포함)
@@ -868,6 +896,7 @@ class BattleScene(
 
     // 피해 + 기여도 기록 (실제로 깎인 양만)
     private fun dealHit(ownerId: String, ownerTeam: Team, t: BattleUnit, damage: Int) {
+        if (bossDefeated) return   // 승리가 확정된 뒤에는 더 피해가 없다.
         val dmg = if (t.guard) max(1, (damage * GUARD_DAMAGE_MUL).toInt()) else damage   // 방패 수호는 받는 피해가 줄어든다.
         val real = dmg.coerceIn(0, max(0, t.hp))
         hit(t, dmg)
@@ -881,6 +910,7 @@ class BattleScene(
     }
 
     private fun hit(t: BattleUnit, damage: Int) {
+        if (bossDefeated) return
         t.hp -= damage
     }
 
@@ -1598,6 +1628,10 @@ class BattleScene(
 
     private fun drawPausePopup(g: Gfx) {
         drawPopupFrame(g, pausePanel, Color.rgb(150, 220, 250))
+        if (confirmExit) {
+            drawExitConfirm(g)
+            return
+        }
 
         uiTextPaint.textAlign = Paint.Align.CENTER
         uiTextPaint.textSize = 54f
@@ -1616,6 +1650,21 @@ class BattleScene(
         uiPaint.strokeCap = Paint.Cap.BUTT
 
         drawExitButton(g, pauseExit, exitArea.pressed)
+    }
+
+    // 나가면 이미 쓴 것을 돌려받지 못한다는 확인
+    private fun drawExitConfirm(g: Gfx) {
+        val cx = pausePanel.centerX()
+        drawLabel(g, "정말 나갈까요?", cx, pausePanel.top + 80f, 48f)
+        drawLabel(g, if (info.isRaid) "행동력과 오늘의 도전 횟수 1회는" else "사용한 행동력은", cx, pausePanel.top + 150f, 30f)
+        drawLabel(g, "돌려받지 못해요", cx, pausePanel.top + 192f, 30f)
+        uiPaint.style = Paint.Style.FILL
+        uiPaint.color = if (stayArea.pressed) Color.rgb(45, 62, 92) else Color.rgb(60, 82, 118)
+        g.roundRect(stayRect, stayRect.height() / 2f, uiPaint)
+        uiPaint.color = if (leaveArea.pressed) Color.rgb(210, 120, 30) else Color.rgb(245, 150, 40)
+        g.roundRect(leaveRect, leaveRect.height() / 2f, uiPaint)
+        drawLabel(g, "계속 싸우기", stayRect.centerX(), stayRect.centerY(), 34f)
+        drawLabel(g, "나가기", leaveRect.centerX(), leaveRect.centerY(), 34f)
     }
 
     // 배경 구간 (화면 밖은 건너뜀)
@@ -1682,7 +1731,7 @@ class BattleScene(
 
     // 핀치 줌 (손가락 중심의 맵 위치 고정)
     override fun onPinch(factor: Float, x: Float, y: Float) {
-        if (paused || result != null) return
+        if (locked) return
         dragging = false
         cameraSpeed = 0f
         val focus = cameraX + x / zoom
@@ -1693,12 +1742,21 @@ class BattleScene(
     override fun onTouch(action: Int, x: Float, y: Float) {
         if (result != null) {
             graph?.onTouch(action, x, y)
-            if (resultExitArea.onTouch(action, x, y)) onBack()
+            if (resultExitArea.onTouch(action, x, y)) exit()
             return
         }
         if (paused) {
-            if (closeArea.onTouch(action, x, y)) paused = false
-            if (exitArea.onTouch(action, x, y)) onBack()
+            if (confirmExit) {
+                if (stayArea.onTouch(action, x, y)) confirmExit = false
+                if (leaveArea.onTouch(action, x, y)) exit()
+            } else {
+                if (closeArea.onTouch(action, x, y)) paused = false
+                if (exitArea.onTouch(action, x, y)) confirmExit = true
+            }
+            return
+        }
+        if (bossDefeated) {
+            dragging = false
             return
         }
         for ((i, area) in slotAreas.withIndex()) {
@@ -1726,8 +1784,26 @@ class BattleScene(
                 dragDelta += x - lastTouchX
                 lastTouchX = x
             }
-            MotionEvent.ACTION_UP -> dragging = false   // 이때 남은 cameraSpeed로 미끄러진다.
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragging = false   // 이때 남은 cameraSpeed로 미끄러진다.
         }
+    }
+
+    // 뒤로가기: 결과 화면이면 나가고, 확인창은 닫고, 그 밖에는 일시정지를 켜고 끈다.
+    override fun onBack(): Boolean {
+        when {
+            result != null -> exit()
+            confirmExit -> confirmExit = false
+            !bossDefeated -> {
+                paused = !paused
+                dragging = false
+            }
+        }
+        return true
+    }
+
+    override fun onAppPause() {
+        if (result == null && !bossDefeated) paused = true
+        dragging = false
     }
 
     // 배경 한 구간 (srcStart/srcEnd = 그림 가로 0~1)

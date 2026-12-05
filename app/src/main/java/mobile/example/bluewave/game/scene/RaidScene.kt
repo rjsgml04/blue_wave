@@ -20,9 +20,9 @@ import kotlin.math.min
 import kotlin.math.sin
 
 // 레이드 입장 화면. 보스 소개, 체력, 클리어 보상 미리보기를 보여 준다. "도전"은 행동력을 쓰고 보스전을 시작한다.
-class RaidScene(private val onBack: () -> Unit, private val onChallenge: () -> Unit) : Scene {
+class RaidScene(private val exit: () -> Unit, private val onChallenge: () -> Unit) : Scene {
 
-    private val back = Ui.backButton(onBack)
+    private val back = Ui.backButton(exit)
     private val imgPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -157,6 +157,11 @@ class RaidScene(private val onBack: () -> Unit, private val onChallenge: () -> U
         Ui.text(g, "금색 칸 = 첫 클리어 보너스", cx, PANEL_TOP + 430f, 15f, Color.rgb(200, 232, 250))
         Ui.text(g, "오늘 도전 ${DailyData.raidTriesLeft()}/${DailyData.RAID_FREE_TRIES}", cx, PANEL_TOP + 460f, 20f, Color.rgb(255, 232, 170))
         Ui.text(g, "누적 클리어 ${PlayerData.raidClears()}회", cx, PANEL_TOP + 486f, 17f, Color.rgb(200, 232, 250))
+    }
+
+    override fun onBack(): Boolean {
+        exit()
+        return true
     }
 
     override fun onTouch(action: Int, x: Float, y: Float) {

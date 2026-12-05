@@ -18,6 +18,7 @@ class PressArea(private val contains: (Float, Float) -> Boolean) {
         when (action) {
             MotionEvent.ACTION_DOWN -> pressed = contains(x, y)
             MotionEvent.ACTION_MOVE -> if (pressed && !contains(x, y)) pressed = false
+            MotionEvent.ACTION_CANCEL -> pressed = false
             MotionEvent.ACTION_UP -> {
                 val clicked = pressed && contains(x, y)
                 pressed = false

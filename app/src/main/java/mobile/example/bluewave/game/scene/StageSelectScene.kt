@@ -25,7 +25,7 @@ import mobile.example.bluewave.game.component.StaminaHud
 // 스테이지 선택 화면. 배경 3장(얕은 바다 / 조금 깊은 바다 / 심해)을 prev/next로 넘겨 본다.
 // 스테이지 블록을 누르면 StagePopup이 뜨고, "전투 시작"에서 onStartBattle(info)를 부른다.
 class StageSelectScene(
-    private val onBack: () -> Unit,
+    private val exit: () -> Unit,
     private val onStartBattle: (StageInfo) -> Unit,
     startPage: Int = 0   // 처음 보여 줄 페이지 (전투에서 나올 때 해당 페이지로 복귀)
 ) : Scene {
@@ -43,7 +43,7 @@ class StageSelectScene(
 
     // back: 왼쪽 위, prev: 왼쪽 아래, next: 오른쪽 아래
     private val back = ImageButton(Assets.bitmap(R.drawable.interface_button_back), MARGIN + BACK_SIZE / 2f, MARGIN + BACK_SIZE / 2f, BACK_SIZE) {
-        onBack()
+        exit()
     }
     private val prev = ImageButton(Assets.bitmap(R.drawable.interface_button_prev), MARGIN + NAV_SIZE / 2f, WORLD_HEIGHT - MARGIN - NAV_SIZE / 2f, NAV_SIZE) {
         movePage(-1)
@@ -209,6 +209,12 @@ class StageSelectScene(
         staminaHud.draw(g)
         drawNotice(g)
         popup?.draw(g)  // 맨 위에
+    }
+
+    // 뒤로가기: 팝업이 열려 있으면 팝업만 닫는다.
+    override fun onBack(): Boolean {
+        if (popup != null) popup = null else exit()
+        return true
     }
 
     override fun onTouch(action: Int, x: Float, y: Float) {

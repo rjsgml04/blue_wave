@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
 
     // 시작 화면 배경음악. 로비로 넘어가면 서서히 줄여서 끈다.
     private var backgroundMusic: MediaPlayer? = null
+    private var fadingMusic: MediaPlayer? = null   // 줄이는 중인 음악 (앱을 나가면 바로 해제한다.)
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,9 +52,26 @@ class MainActivity : ComponentActivity() {
         gameView = GameView(this)
         setContentView(gameView)
         showTitle()
+        handleBack()
 
         enterFullScreen()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    // 뒤로가기는 현재 장면이 먼저 처리하고, 처리하지 않으면(시작/로비) 기본 동작을 한다.
+    private fun handleBack() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val callback = this
+                gameView.back {
+                    runOnUiThread {
+                        callback.isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                        callback.isEnabled = true
+                    }
+                }
+            }
+        })
     }
 
     // 화면 이동은 changeScene으로 한다. (전환 효과 포함)
@@ -66,41 +85,41 @@ class MainActivity : ComponentActivity() {
         gameView.changeScene {
             LobbyScene(
                 onExplore = { showStageSelect() }, onUpgrade = { showUpgrade() }, onGacha = { showGacha() },
-                onJournal = { gameView.changeScene { JournalScene(onBack = { showLobby() }) } },
-                onBounty = { gameView.changeScene { BountyScene(onBack = { showLobby() }) } },
-                onSort = { gameView.changeScene { SortGameScene(onBack = { showLobby() }) } },
-                onShop = { gameView.changeScene { OctopusShopScene(onBack = { showLobby() }) } },
-                onFormation = { gameView.changeScene { FormationScene(onBack = { showLobby() }) } },
+                onJournal = { gameView.changeScene { JournalScene(exit = { showLobby() }) } },
+                onBounty = { gameView.changeScene { BountyScene(exit = { showLobby() }) } },
+                onSort = { gameView.changeScene { SortGameScene(exit = { showLobby() }) } },
+                onShop = { gameView.changeScene { OctopusShopScene(exit = { showLobby() }) } },
+                onFormation = { gameView.changeScene { FormationScene(exit = { showLobby() }) } },
                 onRaid = { showRaid() }
             )
         }
     }
 
     private fun showRaid() {
-        gameView.changeScene { RaidScene(onBack = { showLobby() }, onChallenge = { showRaidBattle() }) }
+        gameView.changeScene { RaidScene(exit = { showLobby() }, onChallenge = { showRaidBattle() }) }
     }
 
     private fun showRaidBattle() {
-        gameView.changeScene { BattleScene(Raid.stage, onBack = { showRaid() }) }
+        gameView.changeScene { BattleScene(Raid.stage, exit = { showRaid() }) }
     }
 
     private fun showGacha() {
-        gameView.changeScene { GachaScene(onBack = { showLobby() }) }
+        gameView.changeScene { GachaScene(exit = { showLobby() }) }
     }
 
     private fun showUpgrade() {
-        gameView.changeScene { UpgradeScene(onBack = { showLobby() }) }
+        gameView.changeScene { UpgradeScene(exit = { showLobby() }) }
     }
 
     private fun showStageSelect(page: Int = 0) {
         gameView.changeScene {
-            StageSelectScene(onBack = { showLobby() }, onStartBattle = { info -> showBattle(info) }, startPage = page)
+            StageSelectScene(exit = { showLobby() }, onStartBattle = { info -> showBattle(info) }, startPage = page)
         }
     }
 
     // 전투 화면에서 나가면 해당 월드의 스테이지 선택으로 돌아간다.
     private fun showBattle(info: StageInfo) {
-        gameView.changeScene { BattleScene(info, onBack = { showStageSelect(info.id.substringBefore('-').toInt() - 1) }) }
+        gameView.changeScene { BattleScene(info, exit = { showStageSelect(info.id.substringBefore('-').toInt() - 1) }) }
     }
 
     private fun startBackgroundMusic() {
@@ -120,9 +139,11 @@ class MainActivity : ComponentActivity() {
     }
 
     // 볼륨을 0.5초 동안 줄인 뒤 해제한다.
-    private fun stopBackgroundMusic() {
-        val player = backgroundMusic ?: return
+    // 장면(GL 스레드)에서도 불리므로 UI 스레드로 옮겨 처리한다.
+    private fun stopBackgroundMusic() = runOnUiThread {
+        val player = backgroundMusic ?: return@runOnUiThread
         backgroundMusic = null
+        fadingMusic = player
         val steps = 10
         for (i in 1..steps) {
             handler.postDelayed({
@@ -130,11 +151,19 @@ class MainActivity : ComponentActivity() {
                     val v = MUSIC_VOLUME * (1f - i / steps.toFloat())
                     runCatching { player.setVolume(v, v) }
                 } else {
-                    runCatching { player.stop() }
-                    player.release()
+                    releaseFadingMusic()
                 }
             }, i * 50L)
         }
+    }
+
+    private fun releaseFadingMusic() {
+        handler.removeCallbacksAndMessages(null)
+        fadingMusic?.let {
+            runCatching { it.stop() }
+            it.release()
+        }
+        fadingMusic = null
     }
 
     private fun enterFullScreen() {
@@ -162,13 +191,14 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        releaseFadingMusic()
         backgroundMusic?.pause()
         gameView.pause()
         super.onPause()
     }
 
     override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null)
+        releaseFadingMusic()
         backgroundMusic?.release()
         backgroundMusic = null
         super.onDestroy()

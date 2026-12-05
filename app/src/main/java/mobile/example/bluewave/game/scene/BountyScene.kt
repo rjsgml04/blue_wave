@@ -19,9 +19,9 @@ import mobile.example.bluewave.game.data.DailyData
 
 // 오늘의 수배서. 매일 자정에 갱신되는 3장(하/중/상). 조건을 채우고 "받기"를 누르면 정화 조각을 받고,
 // 3장을 모두 받으면 보너스 줄이 열린다.
-class BountyScene(private val onBack: () -> Unit) : Scene {
+class BountyScene(private val exit: () -> Unit) : Scene {
 
-    private val back = Ui.backButton(onBack)
+    private val back = Ui.backButton(exit)
     private val hud = CurrencyHud(listOf(Currency.BOTTLE, Currency.SHARD), WORLD_WIDTH - 36f - CurrencyHud.widthFor(2), 36f)
     private val card = Assets.bitmap(R.drawable.interface_bounty_card)
     private val cardPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -144,6 +144,11 @@ class BountyScene(private val onBack: () -> Unit) : Scene {
         }
         Ui.text(g, label, bonusRect.centerX(), bonusRect.centerY(), 34f)
         if (!got) CurrencyIcon.draw(g, Currency.SHARD, bonusRect.right - 70f, bonusRect.centerY(), 22f)
+    }
+
+    override fun onBack(): Boolean {
+        exit()
+        return true
     }
 
     override fun onTouch(action: Int, x: Float, y: Float) {

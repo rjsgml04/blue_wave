@@ -21,12 +21,12 @@ import mobile.example.bluewave.game.data.Reward
 import mobile.example.bluewave.game.data.Trade
 import mobile.example.bluewave.game.data.Trash
 
-// 떠돌이 문어 상인. 하루 두 번 두 시간씩 나타난다.
+// 떠돌이 문어 상인. 하루 두 번 정해진 시간에 나타난다.
 // 분류 게임에서 모은 재료를 정화 조각 등과 바꾼다.
 // 상인이 없을 때 들어오면 와 있는 시간을 알려 준다.
-class OctopusShopScene(private val onBack: () -> Unit) : Scene {
+class OctopusShopScene(private val exit: () -> Unit) : Scene {
 
-    private val back = Ui.backButton(onBack)
+    private val back = Ui.backButton(exit)
     private val hud = CurrencyHud(listOf(Currency.BOTTLE, Currency.SHARD), WORLD_WIDTH - 36f - CurrencyHud.widthFor(2), 36f)
     private val merchant: Merchant? = DailyData.merchantNow()
     private val trades: List<Trade> = merchant?.let { m -> DailyData.TRADES.filter { it.merchant == m } } ?: emptyList()
@@ -97,7 +97,7 @@ class OctopusShopScene(private val onBack: () -> Unit) : Scene {
     private fun drawClosed(g: Gfx) {
         Ui.box(g, 800f, 150f, 1540f, 640f, 36f, Color.argb(225, 6, 28, 52), Color.argb(200, 120, 170, 200), 4f)
         Ui.text(g, "떠돌이 문어는 지금 없어요", 1170f, 230f, 44f, Color.rgb(255, 225, 130))
-        Ui.text(g, "하루 두 번, 두 시간씩 나타나요", 1170f, 296f, 30f, Color.rgb(200, 232, 250))
+        Ui.text(g, "하루 두 번, 정해진 시간에 나타나요", 1170f, 296f, 30f, Color.rgb(200, 232, 250))
         for ((i, m) in Merchant.entries.withIndex()) {
             val y = 390f + i * 120f
             Ui.image(g, if (m == Merchant.PIRATE) R.drawable.interface_octopus_pirate_portrait else R.drawable.interface_octopus_merchant_portrait, 900f, y, 96f, 96f)
@@ -153,24 +153,27 @@ class OctopusShopScene(private val onBack: () -> Unit) : Scene {
         if (r.bottle > 0) { CurrencyIcon.draw(g, Currency.BOTTLE, x + 20f, cy, 24f); Ui.text(g, "x${r.bottle}", x + 52f, cy, 32f, Color.WHITE, Paint.Align.LEFT) }
     }
 
+    override fun onBack(): Boolean {
+        exit()
+        return true
+    }
+
     override fun onTouch(action: Int, x: Float, y: Float) {
         hud.onTouch(action, x, y)
         back.onTouch(action, x, y)
+        // 누를 수 없는 단추를 뗀 것인지는 교환하기 전에 판단한다. (교환 직후에 부족 안내가 겹치지 않게)
+        val blocked = if (action == android.view.MotionEvent.ACTION_UP) {
+            trades.indices.firstOrNull { buttonRects[it].contains(x, y) && !DailyData.canExchange(trades[it]) }?.let { trades[it] }
+        } else null
         for ((i, t) in trades.withIndex()) {
-            if (buttonAreas[i].onTouch(action, x, y)) {
-                if (DailyData.exchange(t)) {
-                    joyT = 0f
-                    line = listOf("고마워~ 또 가져와!", "좋은 거래였어!", "깨끗한 재료네~").random()
-                } else {
-                    toastT = 1.4f
-                }
+            if (buttonAreas[i].onTouch(action, x, y) && DailyData.exchange(t)) {
+                joyT = 0f
+                line = listOf("고마워~ 또 가져와!", "좋은 거래였어!", "깨끗한 재료네~").random()
             }
         }
-        // 매진이거나 재료가 모자란 단추를 눌러도 이유를 알려 준다.
-        if (action == android.view.MotionEvent.ACTION_UP) {
-            for ((i, t) in trades.withIndex()) {
-                if (buttonRects[i].contains(x, y) && !DailyData.canExchange(t) && DailyData.exchangedToday(t) < t.limit) toastT = 1.4f
-            }
+        // 매진이 아닌데 누를 수 없으면 이유를 알려 준다.
+        if (blocked != null && DailyData.exchangedToday(blocked) < blocked.limit) {
+            if (blocked.merchant != DailyData.merchantNow()) line = "오늘 장사 시간은 끝났어~" else toastT = 1.4f
         }
     }
 
