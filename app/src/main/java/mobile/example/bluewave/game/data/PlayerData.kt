@@ -63,8 +63,9 @@ class PullResult(
 // MainActivity.onCreate에서 init() 후 사용한다.
 object PlayerData {
     private const val FILE = "bluewave_player"
-    private const val START_PEARL = 1000   // 처음 시작할 때 받는 양 (임시)
-    private const val START_CORAL = 300
+    const val START_PEARL = 50000    // 처음 시작할 때 받는 양 (시연용으로 넉넉하게)
+    const val START_CORAL = 50000
+    const val START_BOTTLE = 20
 
     const val MAX_LEVEL = 10
     const val SHARDS_PER_BOTTLE = 10
@@ -97,7 +98,7 @@ object PlayerData {
         anchorWall = wall()
         anchorUp = up()
         for (c in Currency.entries) {
-            amounts[c.ordinal] = prefs.getInt(c.name, when (c) { Currency.PEARL -> START_PEARL; Currency.CORAL -> START_CORAL; else -> 0 }).coerceAtLeast(0)
+            amounts[c.ordinal] = prefs.getInt(c.name, when (c) { Currency.PEARL -> START_PEARL; Currency.CORAL -> START_CORAL; Currency.BOTTLE -> START_BOTTLE; else -> 0 }).coerceAtLeast(0)
         }
         staminaNow = prefs.getInt("stamina", STAMINA_MAX).coerceIn(0, STAMINA_MAX)
         staminaBase = prefs.getLong("stamina_time", wallClock())

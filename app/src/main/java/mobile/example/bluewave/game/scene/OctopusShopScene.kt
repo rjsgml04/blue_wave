@@ -28,8 +28,17 @@ class OctopusShopScene(private val exit: () -> Unit) : Scene {
 
     private val back = Ui.backButton(exit)
     private val hud = CurrencyHud(listOf(Currency.BOTTLE, Currency.SHARD), WORLD_WIDTH - 36f - CurrencyHud.widthFor(2), 36f)
-    private val merchant: Merchant? = DailyData.merchantNow()
-    private val trades: List<Trade> = merchant?.let { m -> DailyData.TRADES.filter { it.merchant == m } } ?: emptyList()
+    // 지금 보고 있는 상인. 항상 열림이면 지금 와 있는 상인(없으면 떠돌이)부터 보여 주고 위의 단추로 바꾼다.
+    private var merchant: Merchant? = DailyData.merchantNow() ?: Merchant.NORMAL.takeIf { DailyData.isOpen(it) }
+    private var trades: List<Trade> = tradesOf(merchant)
+
+    // 상인 선택 단추 (품목 목록 위)
+    private val selectable = Merchant.entries.all { DailyData.isOpen(it) }
+    private val tabRects = Merchant.entries.indices.map { i ->
+        val w = (ROW_W - TAB_GAP) / 2f
+        RectF(ROW_LEFT + i * (w + TAB_GAP), TAB_TOP, ROW_LEFT + i * (w + TAB_GAP) + w, TAB_TOP + TAB_H)
+    }
+    private val tabAreas = tabRects.map { r -> PressArea { x, y -> selectable && r.contains(x, y) } }
 
     private val rowRects = List(4) { i -> RectF(ROW_LEFT, ROW_TOP + i * (ROW_H + ROW_GAP), ROW_LEFT + ROW_W, ROW_TOP + i * (ROW_H + ROW_GAP) + ROW_H) }
     private val buttonRects = rowRects.map { RectF(it.right - 175f, it.centerY() - 44f, it.right - 20f, it.centerY() + 12f) }
@@ -39,6 +48,17 @@ class OctopusShopScene(private val exit: () -> Unit) : Scene {
     private var joyT = -1f                // 교환한 직후 문어가 기뻐하는 시간
     private var line = if (merchant == null) "" else "어서 와~ 쓰레기 재료 가져왔니?"
     private var toastT = 0f
+
+    private fun tradesOf(m: Merchant?): List<Trade> = DailyData.TRADES.filter { it.merchant == m }
+
+    private fun select(m: Merchant) {
+        if (m == merchant) return
+        merchant = m
+        trades = tradesOf(m)
+        line = if (m == Merchant.PIRATE) "크크, 좋은 물건이 많다고!" else "어서 와~ 쓰레기 재료 가져왔니?"
+        joyT = -1f
+        toastT = 0f
+    }
 
     override fun update(dt: Float) {
         time += dt
@@ -75,7 +95,8 @@ class OctopusShopScene(private val exit: () -> Unit) : Scene {
         }
         Ui.image(g, stall, 380f, 600f, 700f, 330f, if (merchant == null) 150 else 255)
 
-        if (merchant == null) drawClosed(g) else drawOpen(g, merchant)
+        val current = merchant
+        if (current == null) drawClosed(g) else drawOpen(g, current)
         if (toastT > 0f) {
             val a = min(1f, toastT / 0.4f)
             Ui.box(g, WORLD_WIDTH / 2f - 190f, 740f, WORLD_WIDTH / 2f + 190f, 790f, 25f, Color.argb((220 * a).toInt(), 4, 24, 44))
@@ -113,9 +134,20 @@ class OctopusShopScene(private val exit: () -> Unit) : Scene {
         Ui.text(g, line, 204f, 191f, 22f, Color.rgb(78, 48, 22), Paint.Align.CENTER, false)
 
         Ui.box(g, ROW_LEFT - 20f, 120f, ROW_LEFT + ROW_W + 20f, 760f, 36f, Color.argb(215, 6, 28, 52), if (m == Merchant.PIRATE) Color.rgb(255, 150, 90) else Color.rgb(255, 215, 110), 4f)
-        Ui.text(g, "${m.label} 상점  (${m.window})", ROW_LEFT + ROW_W / 2f, 150f, 36f, Color.rgb(255, 225, 130))
+        if (selectable) drawTabs(g, m)
+        else Ui.text(g, "${m.label} 상점  (${m.window})", ROW_LEFT + ROW_W / 2f, 150f, 36f, Color.rgb(255, 225, 130))
 
         for ((i, t) in trades.withIndex()) drawRow(g, i, t)
+    }
+
+    private fun drawTabs(g: Gfx, selected: Merchant) {
+        for ((i, m) in Merchant.entries.withIndex()) {
+            val r = tabRects[i]
+            val on = m == selected
+            Ui.box(g, r.left, r.top, r.right, r.bottom, TAB_H / 2f, if (on) Color.rgb(30, 150, 195) else Color.rgb(40, 62, 92), if (on) Color.rgb(255, 225, 130) else Color.argb(140, 200, 230, 250), if (on) 4f else 2f)
+            if (tabAreas[i].pressed) Ui.box(g, r.left, r.top, r.right, r.bottom, TAB_H / 2f, Color.argb(90, 0, 0, 0))
+            Ui.text(g, m.label, r.centerX(), r.centerY(), 32f, if (on) Color.WHITE else Color.rgb(180, 205, 225))
+        }
     }
 
     private fun drawRow(g: Gfx, i: Int, t: Trade) {
@@ -161,6 +193,9 @@ class OctopusShopScene(private val exit: () -> Unit) : Scene {
     override fun onTouch(action: Int, x: Float, y: Float) {
         hud.onTouch(action, x, y)
         back.onTouch(action, x, y)
+        for ((i, area) in tabAreas.withIndex()) {
+            if (area.onTouch(action, x, y)) select(Merchant.entries[i])
+        }
         // 누를 수 없는 단추를 뗀 것인지는 교환하기 전에 판단한다. (교환 직후에 부족 안내가 겹치지 않게)
         val blocked = if (action == android.view.MotionEvent.ACTION_UP) {
             trades.indices.firstOrNull { buttonRects[it].contains(x, y) && !DailyData.canExchange(trades[it]) }?.let { trades[it] }
@@ -173,7 +208,7 @@ class OctopusShopScene(private val exit: () -> Unit) : Scene {
         }
         // 매진이 아닌데 누를 수 없으면 이유를 알려 준다.
         if (blocked != null && DailyData.exchangedToday(blocked) < blocked.limit) {
-            if (blocked.merchant != DailyData.merchantNow()) line = "오늘 장사 시간은 끝났어~" else toastT = 1.4f
+            if (!DailyData.isOpen(blocked.merchant)) line = "오늘 장사 시간은 끝났어~" else toastT = 1.4f
         }
     }
 
@@ -183,5 +218,8 @@ class OctopusShopScene(private val exit: () -> Unit) : Scene {
         const val ROW_TOP = 200f
         const val ROW_H = 118f
         const val ROW_GAP = 14f
+        const val TAB_TOP = 130f
+        const val TAB_H = 56f
+        const val TAB_GAP = 20f
     }
 }

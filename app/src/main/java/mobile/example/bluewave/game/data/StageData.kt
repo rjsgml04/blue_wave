@@ -47,6 +47,11 @@ class StageInfo(
 
 // 스테이지 목록. 1-1 ~ 3-3 (3-3은 보스전)
 object Stages {
+    // true면 선행 스테이지를 클리어하지 않아도 모두 들어갈 수 있다. (시연용. 해금 규칙을 되살리려면 false)
+    const val UNLOCK_ALL = true
+
+    fun isOpen(info: StageInfo): Boolean = UNLOCK_ALL || info.requires == null || PlayerData.isCleared(info.requires)
+
     // 1-1: 폐그물만 나온다. 시작하자마자 한 마리, 이후 30초마다 한 마리.
     val stage1_1 = StageInfo(
         id = "1-1",
@@ -69,7 +74,7 @@ object Stages {
         spawns = listOf(
             EnemySpawn(Enemies.netBall, firstDelay = 0f, interval = 25f),
             EnemySpawn(Enemies.vinylJelly, firstDelay = 10f, interval = 20f),
-            EnemySpawn(Enemies.eliteNetBall, firstDelay = 45f, interval = 60f)
+            EnemySpawn(Enemies.eliteNetBall, firstDelay = 25f, interval = 60f)
         ),
         rewardPearl = 150,
         rewardCoral = 80,

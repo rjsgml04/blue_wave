@@ -125,9 +125,8 @@ class StageSelectScene(
 
     // 선행 스테이지를 클리어하지 않았으면 팝업 대신 알림을 띄운다.
     private fun tryOpen(info: StageInfo) {
-        val need = info.requires
-        if (need != null && !PlayerData.isCleared(need)) {
-            noticeStage = need
+        if (!Stages.isOpen(info)) {
+            noticeStage = info.requires!!
             noticeTime = NOTICE_SECONDS
         } else {
             openPopup(info)

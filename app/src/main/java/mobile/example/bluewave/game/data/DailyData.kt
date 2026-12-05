@@ -62,6 +62,10 @@ object DailyData {
     private const val FILE = "bluewave_daily"
     private lateinit var prefs: SharedPreferences
 
+    // true면 시간과 상관없이 두 문어 상인이 모두 열려 있고 상점에서 골라 들어간다. (시연용. 시간 규칙을 되살리려면 false)
+    const val SHOP_ALWAYS_OPEN = true
+    private var alwaysOpen = SHOP_ALWAYS_OPEN
+
     const val SORT_FREE_PLAYS = 3
     const val RAID_FREE_TRIES = 3   // 레이드 하루 도전 횟수
     const val BOUNTY_BONUS = 10   // 3장을 모두 끝낸 보너스 (정화 조각)
@@ -75,7 +79,13 @@ object DailyData {
     fun init(context: Context) = init(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE))
 
     // 테스트에서는 저장소와 날짜/시각을 바꿔 넣는다.
-    internal fun init(store: SharedPreferences, date: () -> String = ::systemDate, hour: () -> Int = ::systemHour) {
+    internal fun init(
+        store: SharedPreferences,
+        date: () -> String = ::systemDate,
+        hour: () -> Int = ::systemHour,
+        shopAlwaysOpen: Boolean = SHOP_ALWAYS_OPEN
+    ) {
+        alwaysOpen = shopAlwaysOpen
         prefs = store
         deviceDate = date
         deviceHour = hour
@@ -242,11 +252,14 @@ object DailyData {
         return Merchant.entries.firstOrNull { hour >= it.startHour && hour < it.endHour }
     }
 
+    // 지금 그 상인과 거래할 수 있나
+    fun isOpen(m: Merchant): Boolean = alwaysOpen || m == merchantNow()
+
     fun exchangedToday(t: Trade): Int = prefs.getInt("oct_${today()}_${t.id}", 0)
 
-    // 그 상인이 지금 와 있고, 한도와 재료가 남아 있어야 한다.
+    // 그 상인의 상점이 열려 있고, 한도와 재료가 남아 있어야 한다.
     fun canExchange(t: Trade): Boolean =
-        t.merchant == merchantNow() && exchangedToday(t) < t.limit && t.cost.all { (k, v) -> material(k) >= v }
+        isOpen(t.merchant) && exchangedToday(t) < t.limit && t.cost.all { (k, v) -> material(k) >= v }
 
     fun exchange(t: Trade): Boolean {
         if (!canExchange(t)) return false
