@@ -49,6 +49,16 @@ enum class CastleAttack(val key: String, val label: String, val desc: String) {
     LIGHTNING("lightning", "번개 공격", "가까운 적 3명을 강하게 내리친다")
 }
 
+// 뽑기 한 장의 결과
+class PullResult(
+    val character: CharacterData,
+    val kind: Kind,
+    val level: Int = 1,    // LEVEL_UP이면 오른 뒤의 레벨
+    val coral: Int = 0     // CORAL이면 대신 받은 산호
+) {
+    enum class Kind { NEW, LEVEL_UP, CORAL }
+}
+
 // 플레이어가 모은 재화와 수호자/기지 레벨. SharedPreferences에 저장해서 앱을 껐다 켜도 유지된다.
 // MainActivity.onCreate에서 init() 후 사용한다.
 object PlayerData {
@@ -177,8 +187,52 @@ object PlayerData {
 
     fun paysWithBottle(count: Int) = amounts[Currency.BOTTLE.ordinal] >= count
 
-    fun payGacha(count: Int, pearlCost: Int): Boolean =
-        if (paysWithBottle(count)) spend(Currency.BOTTLE, count) else spend(Currency.PEARL, pearlCost)
+    // 값을 내고 뽑힌 수호자들을 적용한다. 결제와 결과를 한 번에 저장하며, 재화가 모자라면 null.
+    // 이미 쓸 수 있는 수호자가 나오면 레벨이 1 오르고, 최대 레벨이면 대신 산호를 받는다.
+    fun gacha(
+        pearlCost: Int,
+        pulls: List<CharacterData>,
+        isUnlocked: (CharacterData) -> Boolean = { it.unlocked }
+    ): List<PullResult>? {
+        val bottle = paysWithBottle(pulls.size)
+        val currency = if (bottle) Currency.BOTTLE else Currency.PEARL
+        val cost = if (bottle) pulls.size else pearlCost
+        if (amounts[currency.ordinal] < cost) return null
+
+        val have = pulls.filter(isUnlocked).mapTo(HashSet()) { it.id }
+        val levels = HashMap<String, Int>()
+        var coral = 0
+        val results = pulls.map { c ->
+            if (have.add(c.id)) {
+                PullResult(c, PullResult.Kind.NEW)
+            } else {
+                val level = levels[c.id] ?: levelOf(c.id)
+                if (level < MAX_LEVEL) {
+                    levels[c.id] = level + 1
+                    PullResult(c, PullResult.Kind.LEVEL_UP, level = level + 1)
+                } else {
+                    val amount = maxLevelCoral(c.grade)
+                    coral += amount
+                    PullResult(c, PullResult.Kind.CORAL, level = level, coral = amount)
+                }
+            }
+        }
+
+        val e = prefs.edit()
+        put(e, currency, amounts[currency.ordinal] - cost)
+        put(e, Currency.CORAL, amounts[Currency.CORAL.ordinal] + coral)
+        for (c in pulls) e.putBoolean("owned_${c.id}", true)
+        for ((id, level) in levels) e.putInt("level_$id", level)
+        e.apply()
+        return results
+    }
+
+    // 최대 레벨인 수호자가 또 나왔을 때 대신 받는 산호
+    fun maxLevelCoral(grade: Grade): Int = when (grade) {
+        Grade.LEGEND -> 400
+        Grade.HERO -> 200
+        else -> 100
+    }
 
     // 모자라면 아무것도 하지 않고 false
     fun spend(c: Currency, n: Int): Boolean {
@@ -203,13 +257,9 @@ object PlayerData {
     // 레이드 클리어 누적 횟수 (0이면 첫 클리어 보너스를 받는다.)
     fun raidClears(): Int = prefs.getInt("raid_clears", 0)
 
-    // ───────── 수호자 보유 (뽑기로만 얻는다) ─────────
+    // ───────── 수호자 보유 (뽑기로 얻은 기록) ─────────
 
     fun isOwned(id: String): Boolean = prefs.getBoolean("owned_$id", false)
-
-    fun setOwned(id: String) {
-        prefs.edit().putBoolean("owned_$id", true).apply()
-    }
 
     // ───────── 전투 편성 ─────────
 

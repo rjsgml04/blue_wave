@@ -2,6 +2,7 @@ package mobile.example.bluewave.game.data
 
 import androidx.annotation.DrawableRes
 import mobile.example.bluewave.R
+import kotlin.random.Random
 
 // 전투 동작(포즈). 포즈마다 그림(프레임) 목록이 있다.
 enum class Pose { IDLE, MOVE, WINDUP, ATTACK, RECOVER }
@@ -40,18 +41,15 @@ class CharacterData(
     val summonCost: Int,                         // 소환에 드는 조개
     val summonCooldown: Float,                   // 소환 쿨타임(초)
     val anchorX: Map<Int, Float> = emptyMap(),   // 그림별 발 위치(가로, 그림 픽셀). 없으면 그림 가운데
-    val unlockStage: String? = null,             // 이 스테이지를 클리어하면 구출된다. (null이면 아래 gacha 여부를 따른다.)
-    val gacha: Boolean = false,                  // true면 뽑기로만 얻는다. (unlockStage도 gacha도 아니면 처음부터 쓴다.)
+    val unlockStage: String? = null,             // 이 스테이지를 클리어하면 구출된다.
+    val gacha: Boolean = false,                  // true면 뽑기에서 나온다. (unlockStage도 gacha도 아니면 처음부터 쓴다.)
     val guard: Boolean = false                   // true면 방패 수호 연출 (맞을 때 방어막이 번쩍인다.)
 ) {
-    // 쓸 수 있는지: 뽑기 캐릭터는 뽑은 뒤, 스테이지 캐릭터는 그 스테이지를 클리어한 뒤, 나머지는 처음부터
+    // 쓸 수 있는지: 뽑았거나 구출 스테이지를 클리어했으면 true. 둘 다 아닌 수호자는 처음부터
     // (Characters.UNLOCK_ALL이 true면 모두 처음부터 쓴다.)
     val unlocked: Boolean
-        get() = Characters.UNLOCK_ALL || when {
-            gacha -> PlayerData.isOwned(id)
-            unlockStage != null -> PlayerData.isCleared(unlockStage)
-            else -> true
-        }
+        get() = Characters.UNLOCK_ALL || (!gacha && unlockStage == null) ||
+            (gacha && PlayerData.isOwned(id)) || (unlockStage != null && PlayerData.isCleared(unlockStage))
 
     // 상세 패널에 보여 줄 전신 = 대기 포즈의 첫 그림
     @DrawableRes
@@ -184,17 +182,32 @@ object Characters {
                 R.drawable.character_spear_knight_frame_7 to 242.2f,
                 R.drawable.character_spear_knight_frame_8 to 186.6f
             ),
-            unlockStage = "2-1"   // 2-1을 클리어하면 구출된다.
+            unlockStage = "2-1",  // 2-1을 클리어하면 구출된다.
+            gacha = true          // 뽑기에서도 나온다.
         )
     )
 
     fun byId(id: String): CharacterData? = all.firstOrNull { it.id == id }
 
-    // 뽑기에서 나오는 수호자
     // true면 보유 여부와 상관없이 모든 수호자를 편성하고 소환할 수 있다. (해금 규칙을 되살리려면 false)
     const val UNLOCK_ALL = true
 
+    // 뽑기에서 나오는 수호자
     val gachaPool: List<CharacterData> get() = all.filter { it.gacha }
+
+    // 등급별 뽑기 확률(%). 같은 등급의 수호자는 확률을 똑같이 나눠 갖는다.
+    val GACHA_WEIGHTS: Map<Grade, Int> = mapOf(Grade.RARE to 70, Grade.HERO to 22, Grade.LEGEND to 8)
+
+    // 뽑기 한 번: 등급을 확률대로 고른 뒤 그 등급의 수호자 하나를 고른다.
+    fun rollGacha(random: Random = Random.Default): CharacterData {
+        val byGrade = gachaPool.groupBy { it.grade }
+        var roll = random.nextInt(byGrade.keys.sumOf { GACHA_WEIGHTS.getValue(it) })
+        for ((grade, list) in byGrade) {
+            roll -= GACHA_WEIGHTS.getValue(grade)
+            if (roll < 0) return list.random(random)
+        }
+        error("뽑기 확률이 비어 있다")
+    }
 
     // 이 스테이지를 클리어하면 구출되는 수호자
     fun rescuedBy(stageId: String): List<CharacterData> = all.filter { it.unlockStage == stageId }
@@ -204,11 +217,6 @@ object Characters {
 
     // 전투에 데려갈 수 있는 수호자 (뽑기로 얻은 것 전부, 등급 높은 순)
     fun ownedAll(): List<CharacterData> = all.filter { it.unlocked }.sortedByDescending { it.grade.ordinal }
-
-    // 뽑기에서 얻었을 때 호출 (스테이지로 구출하는 수호자는 클리어 기록이 곧 해금이다.)
-    fun unlock(id: String) {
-        PlayerData.setOwned(id)
-    }
 }
 
 object Enemies {

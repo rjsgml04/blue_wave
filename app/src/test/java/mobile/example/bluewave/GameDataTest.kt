@@ -30,9 +30,9 @@ class GameDataTest {
     }
 
     @Test
-    fun 수호자_해금_방식은_하나이고_구출_스테이지가_실제로_있다() {
+    fun 뽑기_수호자는_확률이_있고_구출_스테이지가_실제로_있다() {
         for (c in Characters.all) {
-            assertTrue("${c.id}: 스테이지 구출과 뽑기는 함께 쓸 수 없다", !(c.gacha && c.unlockStage != null))
+            if (c.gacha) assertNotNull("${c.id} 등급의 뽑기 확률이 없다", Characters.GACHA_WEIGHTS[c.grade])
             c.unlockStage?.let { assertNotNull("${c.id}가 없는 스테이지 $it 를 가리킨다", Stages.byId(it)) }
         }
         assertTrue("뽑기 풀이 비면 뽑기가 죽는다", Characters.gachaPool.isNotEmpty())

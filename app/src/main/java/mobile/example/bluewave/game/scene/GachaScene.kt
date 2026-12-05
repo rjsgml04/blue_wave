@@ -29,6 +29,7 @@ import mobile.example.bluewave.game.data.CharacterData
 import mobile.example.bluewave.game.data.Characters
 import mobile.example.bluewave.game.data.Currency
 import mobile.example.bluewave.game.data.PlayerData
+import mobile.example.bluewave.game.data.PullResult
 
 // 수호자 뽑기 화면. 대기 -> (1회/5회 버튼) -> 확인 팝업 -> 소환 연출 -> 카드 공개 -> 대기 순서로 흐른다.
 // 배경 그림에 제단과 "1회 뽑기 / 5회 뽑기" 버튼이 포함되어 있어서, 버튼은 위치(비율)만 정해 터치를 처리한다.
@@ -47,7 +48,7 @@ class GachaScene(private val exit: () -> Unit) : Scene {
     private var phase = Phase.IDLE
     private var phaseT = 0f        // 현재 단계가 시작된 뒤 지난 시간
     private var pendingCount = 1   // 확인 팝업에서 묻고 있는 뽑기 횟수
-    private var results: List<CharacterData> = emptyList()
+    private var results: List<PullResult> = emptyList()
     private var resultColor = Color.WHITE   // 이번 뽑기 최고 등급 색
 
     private var flash = 0f         // 화면 전체 흰 번쩍임 (0~1)
@@ -153,17 +154,16 @@ class GachaScene(private val exit: () -> Unit) : Scene {
         phaseT = 0f
     }
 
-    // 확인을 누르면 진주를 쓰고 결과를 정해 소환 연출을 시작한다.
+    // 확인을 누르면 결과를 정하고 값을 낸 뒤 소환 연출을 시작한다.
     private fun startSummon() {
-        if (!PlayerData.payGacha(pendingCount, costOf(pendingCount))) {
+        val pulled = PlayerData.gacha(costOf(pendingCount), List(pendingCount) { Characters.rollGacha() })
+        if (pulled == null) {
             phase = Phase.IDLE
             toastTime = TOAST_SECONDS
             return
         }
-        val pool = Characters.gachaPool
-        results = List(pendingCount) { pool.random() }
-        results.forEach { Characters.unlock(it.id) }
-        resultColor = results.maxBy { it.grade.ordinal }.grade.color
+        results = pulled
+        resultColor = results.maxBy { it.character.grade.ordinal }.character.grade.color
         phase = Phase.SUMMON
         phaseT = 0f
         chargeAcc = 0f
@@ -218,7 +218,7 @@ class GachaScene(private val exit: () -> Unit) : Scene {
                 for (i in results.indices) {
                     if (!revealed[i] && flipOf(i) >= 0.5f) {
                         revealed[i] = true
-                        burst(cardCenterX(i), CARD_CY, results[i].grade.color, 36)
+                        burst(cardCenterX(i), CARD_CY, results[i].character.grade.color, 36)
                     }
                 }
             }
@@ -550,7 +550,7 @@ class GachaScene(private val exit: () -> Unit) : Scene {
             if (flip >= 0.5f) {   // 앞면이 나온 뒤 등급 색 빛이 뒤에서 퍼진다.
                 val k = (flip - 0.5f) * 2f
                 g.glow(cx, CARD_CY, (CARD_H * 0.75f + 30f * sin(time * 3f + i)) * baseScale,
-                    withAlpha(results[i].grade.color, alpha(0.55f * k)))
+                    withAlpha(results[i].character.grade.color, alpha(0.55f * k)))
             }
 
             val s = baseScale * appear * (1f + 0.12f * sin(flip * PI.toFloat()))   // 뒤집히며 살짝 커진다.
@@ -600,7 +600,8 @@ class GachaScene(private val exit: () -> Unit) : Scene {
         g.circle(r.centerX() - 10f, r.centerY() - 36f, 8f, fillPaint)
     }
 
-    private fun drawCardFront(g: Gfx, c: CharacterData, r: RectF) {
+    private fun drawCardFront(g: Gfx, pull: PullResult, r: RectF) {
+        val c = pull.character
         fillPaint.color = Color.rgb(6, 28, 52)
         fillPaint.alpha = 255
         g.roundRect(r, 24f, fillPaint)
@@ -619,7 +620,12 @@ class GachaScene(private val exit: () -> Unit) : Scene {
         g.bitmap(bmp, src, art, bgPaint)
 
         drawText(g, c.name, r.centerX(), r.bottom - 64f, 36f, Color.WHITE, true)
-        drawText(g, c.grade.label, r.centerX(), r.bottom - 30f, 24f, c.grade.color, false)
+        val outcome = when (pull.kind) {
+            PullResult.Kind.NEW -> "NEW"
+            PullResult.Kind.LEVEL_UP -> "Lv.${pull.level - 1} → ${pull.level}"
+            PullResult.Kind.CORAL -> "산호 +${pull.coral}"
+        }
+        drawText(g, "${c.grade.label} · $outcome", r.centerX(), r.bottom - 30f, 24f, c.grade.color, false)
 
         strokePaint.color = c.grade.color
         strokePaint.alpha = 255
